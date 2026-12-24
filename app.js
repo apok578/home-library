@@ -460,6 +460,19 @@ $('refresh').onclick = async () => {
   try { await S.signIn(); await refresh(); } catch (e) { toast(e.message); }
   state.busy = $('refresh').disabled = false;
 };
+
+/** Each device remembers its own look. */
+function markLook() {
+  const look = localStorage.getItem('look') === 'oxford' ? 'oxford' : 'boston';
+  document.querySelectorAll('[data-look]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.look === look));
+}
+document.querySelectorAll('[data-look]').forEach((b) => b.onclick = () => {
+  localStorage.setItem('look', b.dataset.look);
+  window.setLook(b.dataset.look);
+  markLook();
+});
+markLook();
+
 $('forget').onclick = async () => {
   $('menu').hidePopover();
   if (!await ask('Clear this device?', 'This signs out and deletes the saved copy on this device. Your spreadsheet is not affected.', 'Clear device')) return;

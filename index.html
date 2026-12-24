@@ -10,6 +10,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="styles.css">
+<link id="oxford" rel="stylesheet" href="oxford.css" media="not all">
+<script src="look.js"></script>
 <script type="module" src="app.js"></script>
 </head>
 <body>
@@ -22,6 +24,11 @@
   </div>
   <div id="menu" popover>
     <button id="show-removed" type="button">Removed books</button>
+    <div class="looks" role="group" aria-label="Look">
+      <span aria-hidden="true">Look</span>
+      <button type="button" data-look="boston">Boston</button>
+      <button type="button" data-look="oxford">Oxford</button>
+    </div>
     <button id="install" type="button" hidden>Install app</button>
     <button id="forget" type="button">Sign out and clear this device</button>
   </div>

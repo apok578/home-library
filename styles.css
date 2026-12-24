@@ -46,6 +46,10 @@ input[type=checkbox] { min-height: 0; width: 20px; height: 20px; margin: 0; flex
 #menu { inset: 60px 12px auto auto; margin: 0; padding: 6px; border: 1px solid var(--shadow); border-radius: var(--radius); background: var(--paper); color: var(--ink); }
 #menu:popover-open { display: grid; }
 #menu button { border-color: transparent; text-align: left; }
+.looks { display: flex; align-items: center; gap: 6px; padding: 4px 6px 4px 12px; }
+.looks span { margin-right: auto; }
+#menu .looks button { border-color: var(--shadow); }
+#menu .looks [aria-pressed=true] { background: var(--lamp); border-color: var(--lamp-dark); color: #fff; font-weight: 600; }
 
 main { max-width: 1400px; margin: 0 auto; padding: 20px max(16px, env(safe-area-inset-right)) 48px max(16px, env(safe-area-inset-left)); }
 .panel { max-width: 560px; margin: 24px auto; padding: 24px; background: var(--paper); border: 1px solid var(--shadow); border-radius: var(--radius); display: grid; gap: 16px; }
