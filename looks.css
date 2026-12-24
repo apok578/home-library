@@ -1,0 +1,25 @@
+/* Two more looks. look.js names the chosen one on the page; each sets colors and its own band under the title. */
+
+/* Admont Abbey, Austria: white and gold bookcases under pale painted domes. */
+.look-admont { --stone: #f3f1ec; --stone-cut: #ffffff; --shadow: #b9ad8f; --paper: #ffffff; --ink: #33302a; --soft: #655e51; --line: #e6dec9;
+  --oak: #b8943f; --oak-dark: #a5843a; --brass: #b8943f; --lamp: #7a570f; --lamp-dark: #5f430a; --hover: #faf6ea; --radius: 8px; --on-bar: #33302a; --bar-focus: #7a570f; }
+.look-admont .top h1 { color: #6d4f0e; text-transform: none; letter-spacing: .05em; margin-right: 0; }
+.look-admont .arcade { background-size: 72px auto;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='58'%3E%3Cpath d='M0 0h72v58H0z' fill='%23fdfbf5'/%3E%3Cpath d='M0 1.500h72M0 5.500h72' stroke='%23b8943f'/%3E%3Cpath d='M0 12h5v46H0zM67 12h5v46h-5z' fill='%23f0e9d6'/%3E%3Cpath d='M0 10h7v4H0zM65 10h7v4h-7z' fill='%23b8943f'/%3E%3Cpath d='M12 58V33a24 24 0 0 1 48 0v25z' fill='%23b9d1e0' stroke='%23b8943f' stroke-width='2'/%3E%3Cpath d='M19 32a17 17 0 0 1 34 0z' fill='%23dfeaf1'/%3E%3Cg fill='%23eec9b6'%3E%3Cellipse cx='29' cy='27' rx='7' ry='3'/%3E%3Cellipse cx='43' cy='29' rx='7' ry='3'/%3E%3Cellipse cx='37' cy='21' rx='5' ry='2.500'/%3E%3C/g%3E%3Cpath d='M17 35h38v23H17z' fill='%23fffdf7' stroke='%23b8943f'/%3E%3Cg fill='%23a98b5c'%3E%3Cpath d='M20 38h4v8h-4zM30 38h3v8h-3zM39 38h4v8h-4zM48 38h4v8h-4zM24 50h4v8h-4zM34 50h4v8h-4zM44 50h3v8h-3z'/%3E%3C/g%3E%3Cg fill='%23d9c08c'%3E%3Cpath d='M25 39h4v7h-4zM34 39h4v7h-4zM44 39h3v7h-3zM20 51h3v7h-3zM29 51h4v7h-4zM39 51h4v7h-4zM48 51h4v7h-4z'/%3E%3C/g%3E%3Cpath d='M17 47.500h38' stroke='%23b8943f'/%3E%3C/svg%3E"); }
+.look-admont .tools { background: #dbe6ed; border-color: #b9cbd7; }
+.look-admont #heads { color: #6d4f0e; }
+
+/* Royal Portuguese Reading Room, Rio de Janeiro: pointed arches, deep blue, gold and ruby glass. */
+.look-rio { --stone: #ebe4d3; --stone-cut: #0f2e43; --shadow: #b3a583; --paper: #fcf8ee; --ink: #22201c; --soft: #5c5446; --line: #ddd1b5;
+  --oak: #12334a; --oak-dark: #0a2233; --brass: #c79a3a; --lamp: #991f2b; --lamp-dark: #7a1620; --hover: #f5eedb; }
+.look-rio .top { color: #f6ecd2; }
+.look-rio .top h1 { color: #f0d48c; text-shadow: none; text-transform: none; letter-spacing: .05em; margin-right: 0; }
+.look-rio .top #sync { color: #c9d3d2; }
+.look-rio .top > div > :focus-visible { outline-color: #f0d48c; }
+.look-rio .arcade { background-size: 64px auto; border-bottom-color: #c79a3a;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='58'%3E%3Cpath d='M0 0h64v58H0z' fill='%230f2e43'/%3E%3Cpath d='M7 58V32Q9 12 32 3q23 9 25 29v26z' fill='%231d6a86' stroke='%23d4a843' stroke-width='2.500'/%3E%3Cpath d='M12 58V44q1-8 9-11 8 3 9 11v14zM34 58V44q1-8 9-11 8 3 9 11v14z' fill='%23e9b94e' stroke='%23d4a843' stroke-width='1.500'/%3E%3Cpath d='M16 58V46q1-5 5-7 4 2 5 7v12zM38 58V46q1-5 5-7 4 2 5 7v12z' fill='%23a3232f'/%3E%3Ccircle cx='32' cy='21' r='9' fill='%23c2323f' stroke='%23d4a843' stroke-width='2'/%3E%3Cpath d='M32 12v18M23 21h18M25.600 14.600l12.800 12.800M38.400 14.600L25.600 27.400' stroke='%23d4a843' stroke-width='1.200'/%3E%3Ccircle cx='32' cy='21' r='3' fill='%23f0d48c'/%3E%3Cpath d='M0 0l4 7 4-7zM56 0l4 7 4-7z' fill='%23d4a843'/%3E%3Cpath d='M0 14v44M64 14v44' stroke='%23d4a843' stroke-width='2'/%3E%3C/svg%3E"); }
+
+@media (max-width: 760px) {
+  .look-admont .arcade { background-size: 54px auto; }
+  .look-rio .arcade { background-size: 48px auto; }
+}

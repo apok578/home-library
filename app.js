@@ -595,12 +595,11 @@ $('refresh').onclick = async () => {
 
 /** Each device remembers its own look. */
 function markLook() {
-  const look = localStorage.getItem('look') === 'oxford' ? 'oxford' : 'boston';
+  const look = window.setLook(localStorage.getItem('look'));
   document.querySelectorAll('[data-look]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.look === look));
 }
 document.querySelectorAll('[data-look]').forEach((b) => b.onclick = () => {
   localStorage.setItem('look', b.dataset.look);
-  window.setLook(b.dataset.look);
   markLook();
 });
 markLook();
