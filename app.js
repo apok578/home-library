@@ -1,5 +1,4 @@
 // Screens and interactions.
-import { GOOGLE_CLIENT_ID } from './config.js';
 import * as L from './library.js';
 import * as S from './sheets.js';
 import * as store from './store.js';
@@ -10,7 +9,7 @@ const isLocal = ['localhost', '127.0.0.1'].includes(location.hostname);
 const demo = isLocal && new URLSearchParams(location.search).has('demo');
 
 const state = {
-  books: [], removed: [], fields: [], colors: {}, duplicates: new Set(),
+  books: [], removed: [], fields: [], colors: {}, canEdit: true, duplicates: new Set(),
   view: 'library', filter: 'all', labels: {}, column: '', query: '', sort: 'title', dir: 1,
   shown: PAGE, results: [], busy: false,
 };
@@ -63,76 +62,66 @@ function action(label, work) {
   const button = el('button', { className: 'primary', type: 'button', textContent: label });
   button.onclick = async () => {
     button.disabled = true;
+    button.textContent = 'Connecting…';
     error.hidden = true;
     try { await work(); } catch (e) { error.textContent = e.message; error.hidden = false; }
     button.disabled = false;
+    button.textContent = label;
   };
   return [error, button];
 }
 
-function showConnect() {
-  if (!GOOGLE_CLIENT_ID && !demo) {
-    panel(el('h2', { textContent: 'One setup step left' }),
-      el('p', { textContent: 'This copy of the app has no Google client ID yet. Follow the setup guide, add the ID to config.js, then reload.' }));
-    return;
-  }
-  const input = el('input', { type: 'url', placeholder: 'https://docs.google.com/spreadsheets/d/…', autocomplete: 'off' });
+function showConnect(message, offered) {
+  const address = el('input', { type: 'url', placeholder: 'https://script.google.com/macros/s/…/exec', autocomplete: 'off', value: offered ? S.addressOf(offered) : '' });
+  const key = el('input', { type: 'password', autocomplete: 'off', value: offered?.key || '' });
   panel(
-    el('h2', { textContent: 'Connect your book spreadsheet' }),
-    el('p', { textContent: 'Paste the link to your Google Sheet, then sign in with the Google account that can edit it. The link is saved only on this device.' }),
-    el('label', {}, 'Spreadsheet link', input),
+    el('h2', { textContent: 'Connect your library' }),
+    el('p', { textContent: message || (offered
+      ? 'This link connects this device to a library. Continue only if it came from someone you know.'
+      : 'Enter the address of your spreadsheet’s helper script and your private key. You only do this once on each device.') }),
+    el('label', {}, 'Helper address', address),
+    el('label', {}, 'Private key', key),
     ...action('Connect', async () => {
-      const id = input.value.match(/\/spreadsheets\/d\/([\w-]+)/)?.[1];
-      if (!id) throw new Error("That doesn't look like a Google Sheets link.");
-      S.configure({ sheetId: id, clientId: GOOGLE_CLIENT_ID });
-      await S.signIn();
-      const { tabs } = await S.readTabs();
-      localStorage.setItem('sheetId', id);
-      if (S.LIBRARY in tabs && S.REMOVED in tabs) await refresh();
-      else await showImport();
-    }),
-  );
-}
-
-async function showImport() {
-  const [allBooks, eBooks] = await S.readSourceTabs();
-  const date = el('input', { type: 'date', value: '2026-12-22' });
-  const preview = L.buildImport(allBooks, eBooks, date.value);
-  const facts = el('dl');
-  for (const [k, v] of [
-    ['Physical books, from All Books', preview.physical],
-    ['eBooks, from eBooks', preview.digital],
-    ['Books with no date added', preview.undated],
-    ['Possible duplicates to review later', L.duplicateIds(preview.books).size],
-  ]) facts.append(el('dt', { textContent: k }), el('dd', { textContent: v.toLocaleString() }));
-  panel(
-    el('h2', { textContent: 'Set up your library' }),
-    el('p', { textContent: 'This adds two tabs to your spreadsheet: Library, which the app uses, and Removed. Your existing tabs are not changed.' }),
-    facts,
-    el('label', {}, 'Date added for undated books', date),
-    ...action('Create Library tab', async () => {
-      if (!date.value) throw new Error('Choose a date for undated books.');
-      await S.signIn();
-      const { books } = L.buildImport(...await S.readSourceTabs(), date.value);
-      await S.createLibrary(books);
+      S.useConnection(S.parseConnection(address.value, key.value));
       await refresh();
-      toast(`${books.length.toLocaleString()} books added to your library.`);
+      S.keepConnection();
+      localStorage.removeItem('sheetId'); // left over from when the app used Google sign-in
     }),
   );
 }
 
+/** Open a "connect this device" link, and take the key out of the address bar straight away. */
+async function followLink() {
+  const offered = S.connectionInLink(location.hash);
+  if (!offered) return false;
+  history.replaceState(null, '', location.pathname + location.search);
+  if (S.sameConnection(offered)) return false;
+  if (S.connected() && !await ask('Switch to another library?', 'This device is already connected. The link leads to a different library, or gives different access.', 'Continue')) return false;
+  showConnect('', offered);
+  return true;
+}
+window.addEventListener('hashchange', followLink);
+
+let latest = 0;
 /** Read everything from the sheet and keep a copy for offline viewing. */
 async function refresh() {
+  const turn = ++latest;
   sync('Updating…');
   try {
-    Object.assign(state, await S.readLibrary());
-    state.duplicates = L.duplicateIds(state.books);
+    const fresh = await S.readLibrary();
+    if (turn !== latest) return; // a newer read has started, so this one may be out of date
+    const { books, removed, colors, canEdit } = state;
+    const unchanged = !$('library').hidden && JSON.stringify(fresh) === JSON.stringify({ books, removed, colors, canEdit });
     const at = new Date();
-    await store.save({ books: state.books, removed: state.removed, colors: state.colors, at });
-    showLibrary();
+    if (!unchanged) {
+      Object.assign(state, fresh);
+      state.duplicates = L.duplicateIds(state.books);
+    }
+    await store.save({ ...fresh, at });
+    if (!unchanged) showLibrary(); // otherwise keep the reader's place in the list
     synced(at);
   } catch (e) {
-    sync(state.books.length ? 'Not up to date' : '');
+    if (turn === latest) sync(state.books.length ? 'Not up to date' : '');
     throw e;
   }
 }
@@ -159,13 +148,15 @@ function showLibrary() {
   $('start').hidden = true;
   $('library').hidden = false;
   $('refresh').hidden = $('menu-open').hidden = false;
+  $('share').hidden = !state.canEdit;
   listFields();
   render();
 }
 
 function render() {
   const removedView = state.view === 'removed';
-  document.querySelector('.filters').hidden = $('open-colors').hidden = $('add').hidden = removedView;
+  document.querySelector('.filters').hidden = $('open-colors').hidden = removedView;
+  $('add').hidden = removedView || !state.canEdit;
   $('removed-bar').hidden = !removedView;
 
   let books = removedView ? state.removed : state.books;
@@ -264,7 +255,7 @@ function layOut() {
   const shelf = $('shelf');
   shelf.style.setProperty('--tracks', ['26px', 'minmax(230px, 2.4fr)', ...columns.map((c) => `minmax(${minWidth(c)}px, 1fr)`)].join(' '));
   shelf.style.setProperty('--least', `${26 + 230 + 28 + columns.reduce((n, c) => n + minWidth(c) + 14, 14)}px`);
-  shelf.classList.toggle('restoring', state.view === 'removed');
+  shelf.classList.toggle('restoring', state.view === 'removed' && state.canEdit);
   $('heads').replaceChildren(el('span'), ...['Title', ...columns].map((c) => el('span', { textContent: c })));
 }
 
@@ -286,7 +277,7 @@ function rowFor(book) {
     el('small', { textContent: `${c} ` }), ...contents(book, c)));
   const row = el('div', { className: 'row' }, spine, name, el('div', { className: 'cells' }, ...cells));
 
-  if (removed) {
+  if (removed && state.canEdit) {
     const restore = el('button', { type: 'button', textContent: 'Restore' });
     restore.setAttribute('aria-label', `Restore ${book.Title}`);
     restore.onclick = () => change(restore, () => S.restoreBook(book['Book ID']), `Restored “${book.Title}”.`);
@@ -332,10 +323,12 @@ function openColors() {
   for (const b of state.books) if (b.Genre) counts.set(b.Genre, (counts.get(b.Genre) || 0) + 1);
   $('colors-error').hidden = true;
   $('color-rows').replaceChildren(...[...counts].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).map(([genre, n]) => {
-    const input = el('input', { type: 'color', value: genreColor(genre) });
+    const input = el('input', { type: 'color', value: genreColor(genre), disabled: !state.canEdit });
     input.dataset.genre = genre;
     return el('label', {}, input, el('span', { textContent: genre }), el('small', { textContent: `${n.toLocaleString()} ${n === 1 ? 'book' : 'books'}` }));
   }));
+  $('colors-save').hidden = $('colors-reset').hidden = $('colors-help').hidden = !state.canEdit;
+  $('colors-cancel').textContent = state.canEdit ? 'Cancel' : 'Close';
   $('colors').showModal();
 }
 async function closeColors() {
@@ -361,13 +354,14 @@ $('colors-save').onclick = async () => {
 
 /* ---------- Changing books ---------- */
 
-/** Sign in if needed, write, then re-read the sheet. Returns true when the write landed. */
+/** Write, then re-read the sheet. Returns true when the write landed. */
 async function change(button, write, done, onError = (e) => toast(e.message)) {
   if (state.busy) return false;
   state.busy = button.disabled = true;
+  const label = button.textContent;
+  button.textContent = 'Saving…';
   let written = false;
   try {
-    await S.signIn();
     await write();
     written = true;
     await refresh();
@@ -380,6 +374,7 @@ async function change(button, write, done, onError = (e) => toast(e.message)) {
     }
   }
   state.busy = button.disabled = false;
+  button.textContent = label;
   return written;
 }
 
@@ -415,12 +410,14 @@ function openEditor(book) {
   const original = book ? { ...L.blankBook(), ...book }
     : { ...L.blankBook(), 'Book ID': L.newId(), Format: 'Physical', Copies: '1', 'Date Added': L.today(), 'Source Tab': 'Added in app' };
   editing = { original, isNew: !book };
-  $('editor-title').textContent = book ? 'Edit book' : 'Add book';
+  $('editor-title').textContent = !state.canEdit ? 'Book details' : book ? 'Edit book' : 'Add book';
   $('save').textContent = book ? 'Save changes' : 'Add book';
-  $('remove').hidden = !book;
+  $('remove').hidden = !book || !state.canEdit;
+  $('save').hidden = !state.canEdit;
   $('editor-error').hidden = true;
   $('main-fields').replaceChildren(...L.MAIN_FIELDS.map((c) => fieldFor(c, original[c])));
   $('more-fields').replaceChildren(...state.fields.filter((c) => !L.MAIN_FIELDS.includes(c)).map((c) => fieldFor(c, original[c])));
+  if (!state.canEdit) for (const f of $('form').querySelectorAll('[name]')) { if (f.tagName === 'SELECT') f.disabled = true; else f.readOnly = true; }
   document.querySelector('#form details').open = false;
   $('editor').showModal();
   document.querySelector('.body').scrollTop = 0;
@@ -497,10 +494,9 @@ $('more').onclick = showMore;
 $('show-removed').onclick = () => { $('menu').hidePopover(); state.view = 'removed'; render(); };
 $('back').onclick = () => { state.view = 'library'; render(); };
 $('refresh').onclick = async () => {
-  if (state.busy) return;
-  state.busy = $('refresh').disabled = true;
-  try { await S.signIn(); await refresh(); } catch (e) { toast(e.message); }
-  state.busy = $('refresh').disabled = false;
+  $('refresh').disabled = true; // saving is still allowed meanwhile
+  try { await refresh(); } catch (e) { toast(e.message); }
+  $('refresh').disabled = false;
 };
 
 /** Each device remembers its own look. */
@@ -517,12 +513,26 @@ markLook();
 
 $('forget').onclick = async () => {
   $('menu').hidePopover();
-  if (!await ask('Clear this device?', 'This signs out and deletes the saved copy on this device. Your spreadsheet is not affected.', 'Clear device')) return;
-  S.setToken(null);
-  localStorage.removeItem('sheetId');
+  if (!await ask('Disconnect this device?', 'This deletes the key and the saved copy on this device. You\'ll need the address and key, or a link, to connect again. Your spreadsheet is not affected.', 'Disconnect')) return;
+  S.forgetConnection();
   await store.clear();
   location.reload();
 };
+
+/* Connecting another device */
+
+async function copyLink(button, getLink, done) {
+  button.disabled = true;
+  try {
+    const link = await getLink();
+    try { await navigator.clipboard.writeText(link); toast(done); } catch { window.prompt('Copy this link:', link); }
+  } catch (e) { toast(e.message); }
+  button.disabled = false;
+}
+$('share').onclick = () => { $('menu').hidePopover(); $('devices').showModal(); };
+$('devices-close').onclick = () => $('devices').close();
+$('copy-edit').onclick = (e) => copyLink(e.target, S.editLink, 'Full-access link copied. Send it only to yourself.');
+$('copy-view').onclick = (e) => copyLink(e.target, S.viewLink, 'View-only link copied.');
 
 let installPrompt;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; $('install').hidden = false; });
@@ -531,18 +541,22 @@ $('install').onclick = () => { $('menu').hidePopover(); installPrompt?.prompt();
 /* ---------- Start ---------- */
 
 async function start() {
-  if (demo) await (await import('/dev/fake-sheet.js')).install(S);
-  else if (GOOGLE_CLIENT_ID) S.loadGoogle().catch(() => {}); // signing in retries this
+  if (demo) await (await import('/dev/fake-sheet.js')).install();
   if ('serviceWorker' in navigator && !isLocal) navigator.serviceWorker.register('sw.js');
 
-  const sheetId = localStorage.getItem('sheetId');
-  if (!sheetId) return showConnect();
-  S.configure({ sheetId, clientId: GOOGLE_CLIENT_ID });
+  if (await followLink()) return;
+  if (!S.connected()) return showConnect();
   const saved = await store.load();
-  if (!saved) return showConnect();
-  Object.assign(state, { books: saved.books, removed: saved.removed, colors: saved.colors || {}, duplicates: L.duplicateIds(saved.books) });
-  showLibrary();
-  synced(saved.at);
-  if (S.signedIn() && navigator.onLine) await refresh().catch((e) => toast(e.message));
+  if (saved) {
+    Object.assign(state, { books: saved.books, removed: saved.removed, colors: saved.colors || {}, canEdit: saved.canEdit !== false, duplicates: L.duplicateIds(saved.books) });
+    showLibrary();
+    synced(saved.at);
+  }
+  if (!navigator.onLine && saved) return;
+  if (!saved) panel(el('p', { textContent: 'Opening your library…' }));
+  try { await refresh(); } catch (e) {
+    if (saved) toast(e.message);
+    else panel(el('p', { textContent: e.message }), ...action('Try again', refresh));
+  }
 }
 start();

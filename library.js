@@ -1,4 +1,4 @@
-// Book data rules: columns, import mapping, search, sort, prices, duplicates.
+// Book data rules: columns, labels, search, sort, prices, duplicates.
 // No page or network code in here.
 
 // Column order of the "Library" tab. "Book ID" must stay first.
@@ -55,29 +55,6 @@ export function defaultColor(genre) {
   return SPARE_COLORS[h % SPARE_COLORS.length];
 }
 
-const BOOK_TABS = ['Books', 'Shelf Books', 'Libib Library'];
-
-// Heading in "All Books" -> heading in "Library"
-const ALL_BOOKS_MAP = {
-  'Source Tab': 'Source Tab', 'Title': 'Title', 'Author(s)': 'Author(s)', 'ISBN': 'ISBN',
-  'ISBN-13': 'ISBN-13', 'ISBN-10': 'ISBN-10', 'Cover / List Price': 'Cover / List Price',
-  'Market / Resale Price': 'Market / Resale Price', 'Page Count': 'Page Count',
-  'Edition Notes': 'Edition Notes', 'Photo File': 'Photo File', 'Source URL': 'Source URL',
-  'id': 'Libib ID', 'item_type': 'Item Type', 'first_name': 'First Name', 'last_name': 'Last Name',
-  'collection': 'Collection', 'description': 'Description', 'publisher': 'Publisher',
-  'publish_date': 'Publish Date', 'group': 'Group', 'tags': 'Tags', 'notes': 'Notes',
-  'number_of_discs': 'Number of Discs', 'number_of_players': 'Number of Players',
-  'age_group': 'Age Group', 'ensemble': 'Ensemble', 'aspect_ratio': 'Aspect Ratio', 'esrb': 'ESRB',
-  'rating': 'Rating', 'review': 'Review', 'review_date': 'Review Date', 'status': 'Status',
-  'began': 'Began', 'completed': 'Completed', 'added': 'Date Added', 'copies': 'Copies',
-  'Genre': 'Genre', 'Sub-Genre': 'Sub-Genre',
-};
-const EBOOKS_MAP = {
-  'Title': 'Title', 'Author(s)': 'Author(s)', 'Publisher': 'Publisher',
-  'Publication Year': 'Publish Date', 'Pages': 'Page Count', 'ISBN-13': 'ISBN-13',
-  'Genre': 'Genre', 'Sub-Genre': 'Sub-Genre', 'Source URL': 'Source URL', 'Notes': 'Notes',
-};
-
 export const newId = () => crypto.randomUUID();
 
 export function today() {
@@ -101,37 +78,6 @@ export function toStored(column, value) {
   const s = String(value ?? '').trim();
   if (NUMBER_FIELDS.includes(column) && /^\d[\d,]*$/.test(s)) return Number(s.replace(/,/g, ''));
   return s;
-}
-
-function mapRows(values, map, tab) {
-  const headers = (values[0] || []).map((h) => String(h).trim());
-  if (!headers.includes('Title')) throw new Error(`The "${tab}" tab has no Title heading in row 1.`);
-  const unknown = headers.filter((h) => h && !map[h]);
-  if (unknown.length) throw new Error(`The "${tab}" tab has headings this app doesn't know: ${unknown.join(', ')}.`);
-  return values.slice(1).map((row) => {
-    const book = blankBook();
-    headers.forEach((h, i) => { if (map[h]) book[map[h]] = String(row[i] ?? '').trim(); });
-    return book;
-  });
-}
-
-/** Build the starting library from the "All Books" and "eBooks" tabs. */
-export function buildImport(allBooks, eBooks, blankDate) {
-  const physical = mapRows(allBooks, ALL_BOOKS_MAP, 'All Books')
-    .filter((b) => BOOK_TABS.includes(b['Source Tab']) && b.Title);
-  const digital = mapRows(eBooks, EBOOKS_MAP, 'eBooks')
-    .filter((b) => b.Title && b.Title !== 'Totals');
-  physical.forEach((b) => { b.Format = 'Physical'; });
-  digital.forEach((b) => { b.Format = 'eBook'; b['Source Tab'] = 'eBooks'; b.ISBN = b['ISBN-13']; });
-
-  const books = [...physical, ...digital];
-  let undated = 0;
-  for (const b of books) {
-    b['Book ID'] = newId();
-    if (!b['Date Added']) { b['Date Added'] = blankDate; undated++; }
-    if (!b['ISBN-13'] && isbn13(b.ISBN)) b['ISBN-13'] = isbn13(b.ISBN);
-  }
-  return { books, physical: physical.length, digital: digital.length, undated };
 }
 
 const isbn13 = (s) => {

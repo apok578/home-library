@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; connect-src 'self' https://sheets.googleapis.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="theme-color" content="#e6dfd0">
 <title>Home Library</title>
@@ -30,7 +30,8 @@
       <button type="button" data-look="oxford">Oxford</button>
     </div>
     <button id="install" type="button" hidden>Install app</button>
-    <button id="forget" type="button">Sign out and clear this device</button>
+    <button id="share" type="button">Connect another device</button>
+    <button id="forget" type="button">Disconnect this device</button>
   </div>
 </header>
 <div class="arcade" aria-hidden="true"></div>
@@ -112,10 +113,24 @@
       <li><span class="spines"><i class="spine"></i></span> Color shows the genre</li>
       <li><span class="spines"><i class="spine thin"></i><i class="spine thick"></i></span> Thicker means more pages; thinnest if the page count is short or missing</li>
     </ul>
-    <p>Choose a color to change it. Colors are saved in your spreadsheet and shared by all your devices.</p>
+    <p id="colors-help">Choose a color to change it. Colors are saved in your spreadsheet and shared by all your devices.</p>
     <div id="color-rows"></div>
   </div>
   <footer><button id="colors-reset" type="button">Use standard colors</button><button id="colors-cancel" type="button">Cancel</button><button id="colors-save" class="primary" type="button">Save colors</button></footer>
+</dialog>
+
+<dialog id="devices" class="sheet" aria-labelledby="devices-title">
+  <header><h2 id="devices-title">Connect another device</h2></header>
+  <div class="body">
+    <p>Copy a link, send it to the other device, and open it there. The link holds a private key, so treat it like a password.</p>
+    <h3>Your own devices</h3>
+    <p>Can add, change and remove books.</p>
+    <button id="copy-edit" type="button">Copy full-access link</button>
+    <h3>Family and friends</h3>
+    <p>Can see every book and detail, but can't change anything.</p>
+    <button id="copy-view" type="button">Copy view-only link</button>
+  </div>
+  <footer><span></span><button id="devices-close" class="primary" type="button">Done</button></footer>
 </dialog>
 
 <dialog id="ask" aria-labelledby="ask-title">
