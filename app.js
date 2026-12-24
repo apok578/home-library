@@ -2,6 +2,7 @@
 import * as L from './library.js';
 import * as S from './sheets.js';
 import * as store from './store.js';
+import * as scan from './scan.js';
 
 const $ = (id) => document.getElementById(id);
 const PAGE = 100;
@@ -406,15 +407,18 @@ function wrap(column, input, ...extra) {
   return el('div', { className: `field${wide ? ' wide' : ''}` }, el('label', { htmlFor: input.id, textContent: column === 'Title' ? 'Title (required)' : column }), input, ...extra);
 }
 
-function openEditor(book) {
+/** Open a book, or a new one. A scanned book starts with the fields found for it. */
+function openEditor(book, found = {}, note = '') {
   const original = book ? { ...L.blankBook(), ...book }
-    : { ...L.blankBook(), 'Book ID': L.newId(), Format: 'Physical', Copies: '1', 'Date Added': L.today(), 'Source Tab': 'Added in app' };
+    : { ...L.blankBook(), 'Book ID': L.newId(), Format: 'Physical', Copies: '1', 'Date Added': L.today(), 'Source Tab': 'Added in app', ...found };
   editing = { original, isNew: !book };
   $('editor-title').textContent = !state.canEdit ? 'Book details' : book ? 'Edit book' : 'Add book';
   $('save').textContent = book ? 'Save changes' : 'Add book';
   $('remove').hidden = !book || !state.canEdit;
   $('save').hidden = !state.canEdit;
   $('editor-error').hidden = true;
+  $('editor-note').textContent = note;
+  $('editor-note').hidden = !note;
   $('main-fields').replaceChildren(...L.MAIN_FIELDS.map((c) => fieldFor(c, original[c])));
   $('more-fields').replaceChildren(...state.fields.filter((c) => !L.MAIN_FIELDS.includes(c)).map((c) => fieldFor(c, original[c])));
   if (!state.canEdit) for (const f of $('form').querySelectorAll('[name]')) { if (f.tagName === 'SELECT') f.disabled = true; else f.readOnly = true; }
@@ -489,7 +493,97 @@ $('column').onchange = (e) => {
 $('sort').onchange = (e) => { state.sort = e.target.value; state.dir = L.SORTS[state.sort].dir; render(); };
 $('direction').onclick = () => { state.dir *= -1; render(); };
 document.querySelectorAll('[data-filter]').forEach((b) => { b.onclick = () => { state.filter = b.dataset.filter; render(); }; });
-$('add').onclick = () => openEditor(null);
+/* Adding: by hand, or from the barcode */
+
+let hasCamera = false;
+$('add').onclick = async () => {
+  hasCamera = await scan.canScan();
+  $('scan-about').textContent = hasCamera ? 'Point the camera at the barcode to fill in the details' : 'Type the ISBN or use a USB scanner to fill in the details';
+  if (!$('adding').open) $('adding').showModal();
+};
+$('adding-close').onclick = () => $('adding').close();
+$('add-manual').onclick = () => { $('adding').close(); openEditor(null); };
+$('add-scan').onclick = () => { $('adding').close(); openScan(); };
+
+let scanTurn = 0; // answers for an earlier scan are ignored
+function scanStatus(text, ...buttons) {
+  $('scan-status').textContent = text;
+  $('scan-actions').replaceChildren(...buttons.map(([label, work], i) => el('button', { type: 'button', textContent: label, className: i ? '' : 'primary', onclick: work })));
+}
+
+function openScan() {
+  scanTurn++;
+  $('scan-title').textContent = hasCamera ? 'Scan a book' : 'Look up a book';
+  $('isbn').value = '';
+  $('isbn-form').hidden = false;
+  scanStatus('');
+  if (!$('scan').open) $('scan').showModal();
+  $('finder').hidden = !hasCamera;
+  if (!hasCamera) { $('isbn').focus(); return; }
+  $('scan-close').focus(); // keeps the phone's keyboard out of the way
+  scan.startCamera($('camera'), (code) => {
+    const isbn = scan.toIsbn13(code);
+    if (isbn) findBook(isbn);
+    else scanStatus("That isn't a book barcode. Look for the one that starts with 978 or 979.");
+  }).catch((e) => {
+    $('finder').hidden = true;
+    if (!$('scan').open) return;
+    scanStatus(e.name === 'NotAllowedError'
+      ? "The app isn't allowed to use the camera. Allow it in your browser's settings for this site, or type the ISBN."
+      : "The camera couldn't start. You can type the ISBN instead.");
+  });
+}
+
+$('isbn-form').onsubmit = (event) => {
+  event.preventDefault();
+  const isbn = scan.toIsbn13($('isbn').value);
+  if (isbn) findBook(isbn);
+  else { scanStatus("That isn't a complete ISBN. Check the 10 or 13 digits near the barcode."); $('isbn').select(); }
+};
+
+/** Turn the camera off and drop any lookup still running, then close. */
+function closeScan() {
+  scanTurn++;
+  scan.stopCamera($('camera'));
+  $('scan').close();
+}
+
+function finishScan(book, fields, note) {
+  closeScan();
+  openEditor(book, fields, note);
+}
+
+/** Check for a copy already in the library, then look the book up. */
+function findBook(isbn) {
+  scan.stopCamera($('camera'));
+  $('finder').hidden = $('isbn-form').hidden = true;
+  const [owned, ...others] = scan.booksWithIsbn(state.books, isbn);
+  if (!owned) { fetchBook(isbn); return; }
+  scanStatus(`You already have “${owned.Title}” (${owned.Format || 'no format'})${others.length ? ` and ${others.length} more with this ISBN` : ''}.`,
+    ['Open it', () => finishScan(owned)], ['Add another anyway', () => fetchBook(isbn)], ['Scan another book', openScan], ['Cancel', closeScan]);
+}
+
+async function fetchBook(isbn) {
+  const turn = ++scanTurn;
+  const byHand = ['Enter details myself', () => finishScan(null, { ISBN: isbn, 'ISBN-13': isbn })];
+  if (!navigator.onLine) { scanStatus("You're offline. Looking up a book needs a connection.", ['Try again', () => fetchBook(isbn)], byHand); return; }
+  scanStatus(`Looking up ${isbn}…`);
+  try {
+    const result = await scan.lookUp(isbn, state.books);
+    if (turn !== scanTurn) return;
+    if (!result) { scanStatus(`Open Library has no details for ${isbn}.`, byHand, ['Scan another book', openScan]); return; }
+    finishScan(null, result.fields, `Details from Open Library. Check them before adding.${result.choices.length ? ` Possible genres: ${result.choices.join(', ')}.` : ''}`);
+  } catch {
+    if (turn === scanTurn) scanStatus("Couldn't reach Open Library.", ['Try again', () => fetchBook(isbn)], byHand);
+  }
+}
+
+$('scan-close').onclick = closeScan;
+$('scan').addEventListener('cancel', (e) => { e.preventDefault(); closeScan(); }); // Escape, or Back on a phone
+document.addEventListener('visibilitychange', () => {
+  if ($('finder').hidden || !$('scan').open) return;
+  if (document.hidden) scan.stopCamera($('camera')); else openScan();
+});
 $('more').onclick = showMore;
 $('show-removed').onclick = () => { $('menu').hidePopover(); state.view = 'removed'; render(); };
 $('back').onclick = () => { state.view = 'library'; render(); };

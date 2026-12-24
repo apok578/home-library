@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://openlibrary.org; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="theme-color" content="#e6dfd0">
 <title>Home Library</title>
@@ -86,6 +86,7 @@
     <header><h2 id="editor-title"></h2><button id="editor-close" class="quiet" type="button">Close</button></header>
     <div class="body">
       <p id="editor-error" class="error" role="alert" hidden></p>
+      <p id="editor-note" class="note" hidden></p>
       <div id="main-fields" class="fields"></div>
       <details><summary>More fields</summary><div id="more-fields" class="fields"></div></details>
     </div>
@@ -94,6 +95,30 @@
       <button id="save" class="primary" type="submit">Save</button>
     </footer>
   </form>
+</dialog>
+
+<dialog id="adding" class="sheet" aria-labelledby="adding-title">
+  <header><h2 id="adding-title">Add a book</h2><button id="adding-close" class="quiet" type="button">Close</button></header>
+  <div class="body choices">
+    <button id="add-manual" type="button"><b>Manually</b><span>Type in the book's details</span></button>
+    <button id="add-scan" type="button"><b>Scan</b><span id="scan-about"></span></button>
+  </div>
+</dialog>
+
+<dialog id="scan" class="sheet" aria-labelledby="scan-title">
+  <header><h2 id="scan-title">Scan a book</h2><button id="scan-close" class="quiet" type="button">Close</button></header>
+  <div class="body">
+    <div id="finder" hidden>
+      <div class="view"><video id="camera" muted playsinline></video></div>
+      <p>Point the camera at the barcode on the back cover, the one that starts with 978 or 979.</p>
+    </div>
+    <form id="isbn-form" novalidate>
+      <label for="isbn">ISBN</label>
+      <div><input id="isbn" type="text" inputmode="numeric" autocomplete="off" placeholder="978…"><button type="submit">Look up</button></div>
+    </form>
+    <p id="scan-status" role="status"></p>
+    <div id="scan-actions"></div>
+  </div>
 </dialog>
 
 <dialog id="columns" class="sheet" aria-labelledby="columns-title">
