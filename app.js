@@ -11,7 +11,7 @@ const demo = isLocal && new URLSearchParams(location.search).has('demo');
 
 const state = {
   books: [], removed: [], fields: [], colors: {}, duplicates: new Set(),
-  view: 'library', filter: 'all', column: '', query: '', sort: 'title', dir: 1,
+  view: 'library', filter: 'all', labels: {}, column: '', query: '', sort: 'title', dir: 1,
   shown: PAGE, results: [], busy: false,
 };
 
@@ -173,12 +173,16 @@ function render() {
   else if (!removedView && state.filter !== 'all') books = books.filter((b) => b.Format === state.filter);
   const total = books.length;
   books = L.searchBooks(books, state.column, state.query);
+  const labels = removedView ? {} : state.labels;
+  books = L.withLabels(books, labels);
+  const labelled = Object.keys(labels).length > 0;
+  showChosen(labels);
   if (!removedView && state.filter === 'duplicates') {
     // Keep each pair side by side.
     state.results = [...books].sort((a, b) => a['ISBN-13'].localeCompare(b['ISBN-13']));
   } else state.results = L.sortBooks(books, state.sort, state.dir);
 
-  $('count').textContent = state.query
+  $('count').textContent = state.query || labelled
     ? `${books.length.toLocaleString()} of ${total.toLocaleString()} books match`
     : `${total.toLocaleString()} ${total === 1 ? 'book' : 'books'}`;
   document.querySelectorAll('[data-filter]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.filter === state.filter));
@@ -188,13 +192,50 @@ function render() {
   $('sort').disabled = $('direction').disabled = !removedView && state.filter === 'duplicates';
 
   $('empty').hidden = books.length > 0;
-  $('empty').textContent = state.query ? 'No books match. Try another word, or search all columns.'
+  $('empty').textContent = labelled ? 'No books match all of these. Try removing a filter above.'
+    : state.query ? 'No books match. Try another word, or search all columns.'
     : removedView ? 'Books you remove will appear here.' : 'No books here yet.';
   state.shown = PAGE;
   $('shelf').hidden = !books.length;
   layOut();
   $('list').replaceChildren(...state.results.slice(0, PAGE).map(rowFor));
   $('more').hidden = state.results.length <= PAGE;
+}
+
+/* Clicking an author, genre or sub-genre narrows the list to it */
+
+function filterBy(column, value) {
+  state.labels = { ...state.labels, [column]: value };
+  render();
+  $('chosen').querySelector(`[data-label="${column}"]`).focus(); // also brings the filters into view
+}
+
+function showChosen(labels) {
+  const names = { 'Author(s)': 'Author' };
+  const chips = Object.entries(labels).map(([column, value]) => {
+    const chip = el('button', { type: 'button', className: 'chip' }, el('span', { textContent: `${names[column] || column}: ` }), el('b', { textContent: value }), ' ×');
+    chip.dataset.label = column;
+    chip.setAttribute('aria-label', `Remove filter ${names[column] || column}: ${value}`);
+    chip.onclick = () => { const { [column]: _, ...rest } = state.labels; state.labels = rest; render(); };
+    return chip;
+  });
+  if (chips.length > 1) chips.push(el('button', { type: 'button', className: 'clear', textContent: 'Clear all', onclick: () => { state.labels = {}; render(); } }));
+  $('chosen').hidden = !chips.length;
+  $('chosen').replaceChildren(...chips);
+}
+
+function label(column, value) {
+  const button = el('button', { type: 'button', className: 'label', textContent: value, title: `Show only ${value}` });
+  button.onclick = () => filterBy(column, value);
+  return button;
+}
+
+/** A field's text, with clickable labels where it has any. */
+function contents(book, column) {
+  const value = book[column];
+  if (!value || state.view === 'removed' || !L.LABEL_FIELDS.includes(column)) return [value || '–'];
+  if (column !== 'Author(s)') return [label(column, value)];
+  return L.authorParts(value).map((p) => (p.isName ? label(column, p.text) : p.text));
 }
 
 function showMore() {
@@ -236,21 +277,22 @@ function rowFor(book) {
   spine.setAttribute('aria-hidden', 'true');
 
   const columns = shownColumns();
-  const name = el('span', { className: 'name' }, el('b', { textContent: book.Title || 'Untitled' }));
-  if (columns.includes('Author(s)')) name.append(el('span', { textContent: book['Author(s)'] || 'Unknown author' }));
+  const removed = state.view === 'removed';
+  const title = el('b', { textContent: book.Title || 'Untitled' });
+  // The title's button covers the whole row, underneath the labels.
+  const name = el('div', { className: 'name' }, removed ? title : el('button', { type: 'button', className: 'open', onclick: () => openEditor(book) }, title));
+  if (columns.includes('Author(s)')) name.append(el('span', {}, ...(book['Author(s)'] ? contents(book, 'Author(s)') : ['Unknown author'])));
   const cells = columns.filter((c) => c !== 'Author(s)').map((c) => el('span', { className: `cell${book[c] ? '' : ' blank'}` },
-    el('small', { textContent: `${c} ` }), book[c] || '–'));
-  const content = [spine, name, el('span', { className: 'cells' }, ...cells)];
+    el('small', { textContent: `${c} ` }), ...contents(book, c)));
+  const row = el('div', { className: 'row' }, spine, name, el('div', { className: 'cells' }, ...cells));
 
-  if (state.view === 'removed') {
+  if (removed) {
     const restore = el('button', { type: 'button', textContent: 'Restore' });
     restore.setAttribute('aria-label', `Restore ${book.Title}`);
     restore.onclick = () => change(restore, () => S.restoreBook(book['Book ID']), `Restored “${book.Title}”.`);
-    return el('li', {}, el('div', { className: 'row' }, ...content), restore);
+    return el('li', {}, row, restore);
   }
-  const button = el('button', { type: 'button', className: 'row' }, ...content);
-  button.onclick = () => openEditor(book);
-  return el('li', {}, button);
+  return el('li', {}, row);
 }
 
 /* ---------- Choosing columns ---------- */

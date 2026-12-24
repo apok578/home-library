@@ -1,6 +1,6 @@
 /* After Duke Humfrey's Library, Oxford: dark oak, leather bindings, parchment, oxblood and gilt. */
 :root { --stone: #e6d6b4; --stone-cut: #1b100a; --shadow: #a88d5f; --paper: #f4e8cd; --ink: #2b1a10; --soft: #644c35; --line: #d8c398;
-  --oak: #4a2c18; --oak-dark: #120a06; --brass: #c9a24a; --lamp: #6b1f22; --lamp-dark: #4f1417; --red: #8f1d1d; --gilt: #e0bd6a; --candle: #e9d9b6; }
+  --oak: #4a2c18; --oak-dark: #120a06; --brass: #c9a24a; --lamp: #6b1f22; --lamp-dark: #4f1417; --red: #8f1d1d; --gilt: #e0bd6a; --candle: #e9d9b6; --hover: #ecdcb8; }
 body { min-height: 100dvh; background: #26170e radial-gradient(ellipse 90% 620px at 50% 180px, #4d301b, #26170e) no-repeat; color: var(--candle); }
 button, input, select, textarea, .panel, #shelf, dialog { color: var(--ink); }
 .primary { color: #fbeecb; border-color: var(--brass); }
@@ -19,7 +19,10 @@ button, input, select, textarea, .panel, #shelf, dialog { color: var(--ink); }
 .filters [aria-pressed=true] { background: var(--lamp); color: #fbeecb; border-color: var(--gilt); box-shadow: none; }
 #shelf { border-color: var(--brass); box-shadow: 0 6px 24px #0008; }
 #heads { color: #5a1a1d; }
-button.row:hover { background: #ecdcb8; }
+.label { color: inherit; }
+.chip { color: #fbeecb; border-color: var(--gilt); }
+.clear { color: var(--candle); }
+#chosen :focus-visible { outline-color: var(--gilt); }
 dialog { border-color: var(--brass); border-top-color: var(--lamp); }
 dialog::backdrop { background: rgb(12 6 3 / .7); }
 #toast { background: #1b100a; color: var(--candle); }

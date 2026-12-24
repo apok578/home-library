@@ -29,8 +29,8 @@ const KEPT_FIELDS = ['Tags', 'Status', 'Rating', 'Review', 'Review Date', 'Began
 /** Fields worth listing: the everyday and kept ones, plus any that at least one book uses. */
 export const usedFields = (books) => COLUMNS.filter((c) => c !== 'Book ID'
   && (MAIN_FIELDS.includes(c) || KEPT_FIELDS.includes(c) || books.some((b) => b[c])));
-export const WIDE_VIEW = ['Author(s)', 'Format', 'Genre', 'Cover / List Price', 'Market / Resale Price', 'Date Added'];
-export const NARROW_VIEW = ['Author(s)', 'Genre', 'Cover / List Price'];
+export const WIDE_VIEW = ['Author(s)', 'Format', 'Genre', 'Sub-Genre', 'Cover / List Price', 'Market / Resale Price', 'Date Added'];
+export const NARROW_VIEW = ['Author(s)', 'Genre', 'Sub-Genre', 'Cover / List Price'];
 
 // Starting spine colors, chosen so the largest genres are easy to tell apart.
 const GENRE_COLORS = {
@@ -197,6 +197,32 @@ export function searchBooks(books, column, query) {
     const text = fold(columns.map((c) => b[c] || '').join('\n'));
     return words.every((w) => text.includes(w));
   });
+}
+
+/* Labels that filter the list when clicked */
+
+export const LABEL_FIELDS = ['Author(s)', 'Genre', 'Sub-Genre'];
+
+/** "R. F. Kuang" and "R F Kuang" are the same person; accents and capitals don't matter either. */
+const nameKey = (s) => fold(s).replace(/[.\s]+/g, ' ').trim();
+
+/** Cut an author entry into names and the text between them: commas, "(trans.)", "ed." and so on. */
+export function authorParts(text) {
+  return [...String(text || '').matchAll(/\([^)]*\)?|[,;]\s*|[^,;(]+/g)].flatMap(([piece]) => {
+    if (/^[(,;]/.test(piece)) return [{ text: piece }];
+    const [, before, name, after] = piece.match(/^(\s*(?:(?:eds?|trans)\.\s+)?)(.*?)(\s*)$/is);
+    const isName = /\p{L}/u.test(name) && !/^(et al\.?|na)$/i.test(name);
+    return [{ text: before }, { text: name, isName }, { text: after }].filter((p) => p.text);
+  });
+}
+
+/** Books carrying every chosen label, e.g. { 'Author(s)': 'Plato', Genre: 'Philosophy' }. */
+export function withLabels(books, labels) {
+  return Object.entries(labels).reduce((left, [column, value]) => {
+    if (column !== 'Author(s)') return left.filter((b) => fold(b[column]).trim() === fold(value).trim());
+    const key = nameKey(value);
+    return left.filter((b) => authorParts(b[column]).some((p) => p.isName && nameKey(p.text) === key));
+  }, books);
 }
 
 /** IDs of books sharing an ISBN-13 with another book of the same format. */
