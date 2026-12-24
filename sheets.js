@@ -1,11 +1,12 @@
 // Google sign-in and every read or write of the spreadsheet.
-// Writes only ever touch the "Library" and "Removed" tabs. Nothing retries by itself.
-import { COLUMNS, REMOVED_COLUMNS, rowToObject, toStored, today } from './library.js';
+// Writes only ever touch the "Library", "Removed" and "App Settings" tabs. Nothing retries by itself.
+import { COLUMNS, REMOVED_COLUMNS, isColor, rowToObject, toStored, today } from './library.js';
 
 const API = 'https://sheets.googleapis.com/v4/spreadsheets/';
 const SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
 export const LIBRARY = 'Library';
 export const REMOVED = 'Removed';
+export const SETTINGS = 'App Settings';
 
 export class SignInError extends Error {}
 export class ConflictError extends Error {}
@@ -115,8 +116,38 @@ function toBooks(values, tab) {
 }
 
 export async function readLibrary() {
-  const [lib, removed] = await readRanges(LIBRARY, REMOVED);
-  return { books: toBooks(lib, LIBRARY), removed: toBooks(removed, REMOVED) };
+  const { tabs } = await readTabs();
+  const [lib, removed, settings] = await readRanges(LIBRARY, REMOVED, ...(SETTINGS in tabs ? [quote(SETTINGS)] : []));
+  return { books: toBooks(lib, LIBRARY), removed: toBooks(removed, REMOVED), colors: toColors(settings) };
+}
+
+/* ---------- Genre colors, shared by every device ---------- */
+
+const isColorTab = (rows) => rows?.[0]?.[0] === 'Genre' && rows[0][1] === 'Color';
+function toColors(rows) {
+  if (!isColorTab(rows)) return {};
+  return Object.fromEntries(rows.slice(1).filter((r) => r[0] && isColor(r[1])));
+}
+
+/** Save changed colors only, so another device's choices survive. null returns a genre to its default. */
+export async function saveColors(changes) {
+  const { tabs } = await readTabs();
+  const exists = SETTINGS in tabs;
+  const [rows = []] = exists ? await readRanges(quote(SETTINGS)) : [];
+  if (rows.length && !isColorTab(rows)) throw new Error('The App Settings tab must have Genre and Color as its headings.');
+  const colors = new Map(Object.entries(toColors(rows)));
+  for (const [genre, color] of Object.entries(changes)) {
+    if (color) colors.set(genre, color); else colors.delete(genre);
+  }
+  const out = [['Genre', 'Color'], ...colors];
+  while (out.length < rows.length) out.push(['', '']);
+  let id = tabs[SETTINGS];
+  while (id === undefined || (!exists && Object.values(tabs).includes(id))) id = 1 + Math.floor(Math.random() * 2_000_000_000);
+  await call(':batchUpdate', { requests: [
+    ...(exists ? [] : [{ addSheet: { properties: { sheetId: id, title: SETTINGS, gridProperties: { rowCount: 200, columnCount: 2, frozenRowCount: 1 } } } }]),
+    { updateCells: { start: { sheetId: id, rowIndex: 0, columnIndex: 0 }, fields: 'userEnteredValue',
+      rows: out.map((r) => ({ values: r.map((v) => (v ? { userEnteredValue: { stringValue: v } } : {})) })) } },
+  ] });
 }
 
 /* ---------- First-time setup ---------- */

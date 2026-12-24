@@ -10,7 +10,7 @@ const isLocal = ['localhost', '127.0.0.1'].includes(location.hostname);
 const demo = isLocal && new URLSearchParams(location.search).has('demo');
 
 const state = {
-  books: [], removed: [], duplicates: new Set(),
+  books: [], removed: [], colors: {}, duplicates: new Set(),
   view: 'library', filter: 'all', column: '', query: '', sort: 'title', dir: 1,
   shown: PAGE, results: [], busy: false,
 };
@@ -128,7 +128,7 @@ async function refresh() {
     Object.assign(state, await S.readLibrary());
     state.duplicates = L.duplicateIds(state.books);
     const at = new Date();
-    await store.save({ books: state.books, removed: state.removed, at });
+    await store.save({ books: state.books, removed: state.removed, colors: state.colors, at });
     showLibrary();
     synced(at);
   } catch (e) {
@@ -154,7 +154,7 @@ function showLibrary() {
 
 function render() {
   const removedView = state.view === 'removed';
-  document.querySelector('.filters').hidden = $('add').hidden = removedView;
+  document.querySelector('.filters').hidden = $('open-colors').hidden = $('add').hidden = removedView;
   $('removed-bar').hidden = !removedView;
 
   let books = removedView ? state.removed : state.books;
@@ -180,6 +180,8 @@ function render() {
   $('empty').textContent = state.query ? 'No books match. Try another word, or search all columns.'
     : removedView ? 'Books you remove will appear here.' : 'No books here yet.';
   state.shown = PAGE;
+  $('shelf').hidden = !books.length;
+  layOut();
   $('list').replaceChildren(...state.results.slice(0, PAGE).map(rowFor));
   $('more').hidden = state.results.length <= PAGE;
 }
@@ -190,10 +192,28 @@ function showMore() {
   $('more').hidden = state.shown >= state.results.length;
 }
 
-function hue(text) {
-  let h = 0;
-  for (const ch of text) h = (h * 31 + ch.codePointAt(0)) % 360;
-  return h;
+/* What each row shows */
+
+const narrow = window.matchMedia('(max-width: 760px)');
+const savedColumns = () => { try { return JSON.parse(localStorage.getItem('columns')); } catch { return null; } };
+function shownColumns() {
+  const saved = savedColumns();
+  const chosen = Array.isArray(saved) ? saved : narrow.matches ? L.NARROW_VIEW : L.WIDE_VIEW;
+  const list = L.VIEW_COLUMNS.filter((c) => chosen.includes(c));
+  return state.view === 'removed' ? [...list, 'Removed On'] : list;
+}
+const minWidth = (c) => (L.LONG_FIELDS.includes(c) || c === 'Source URL' ? 230
+  : ['Page Count', 'Copies', 'Format', 'Rating'].includes(c) ? 84 : ['Date Added', 'Removed On'].includes(c) ? 104 : 128);
+const genreColor = (genre) => state.colors[genre] || L.defaultColor(genre);
+
+/** Column headings, and the track sizes every row shares so they line up. */
+function layOut() {
+  const columns = shownColumns().filter((c) => c !== 'Author(s)');
+  const shelf = $('shelf');
+  shelf.style.setProperty('--tracks', ['26px', 'minmax(230px, 2.4fr)', ...columns.map((c) => `minmax(${minWidth(c)}px, 1fr)`)].join(' '));
+  shelf.style.setProperty('--least', `${26 + 230 + 28 + columns.reduce((n, c) => n + minWidth(c) + 14, 14)}px`);
+  shelf.classList.toggle('restoring', state.view === 'removed');
+  $('heads').replaceChildren(el('span'), ...['Title', ...columns].map((c) => el('span', { textContent: c })));
 }
 
 function rowFor(book) {
@@ -201,19 +221,16 @@ function rowFor(book) {
   const pages = Number(String(book['Page Count']).replace(/\D/g, '')) || 0;
   const spine = el('span', { className: `spine${book.Format === 'eBook' ? ' ebook' : ''}` });
   spine.style.width = `${Math.min(24, Math.max(6, pages / 32))}px`;
-  spine.style.setProperty('--spine', book.Genre ? `hsl(${hue(book.Genre)} 42% 48%)` : 'var(--soft)');
+  spine.style.setProperty('--spine', genreColor(book.Genre));
   spine.setAttribute('aria-hidden', 'true');
 
-  const cell = (label, text, key) => el('span', { className: `cell${key ? ' key' : ''}` }, el('small', { textContent: label }), text || '–');
-  const content = [
-    spine,
-    el('span', { className: 'name' }, el('b', { textContent: book.Title || 'Untitled' }), el('span', { textContent: book['Author(s)'] || 'Unknown author' })),
-    cell(book.Format, book.Genre, ['title', 'author', 'authorLast'].includes(state.sort)),
-    cell('Cover / list', book['Cover / List Price'], state.sort === 'cover'),
-    cell('Market / resale', book['Market / Resale Price'], state.sort === 'market'),
-    state.view === 'removed' ? cell('Removed', book['Removed On'], state.sort === 'added')
-      : cell('Added', book['Date Added'], state.sort === 'added'),
-  ];
+  const columns = shownColumns();
+  const name = el('span', { className: 'name' }, el('b', { textContent: book.Title || 'Untitled' }));
+  if (columns.includes('Author(s)')) name.append(el('span', { textContent: book['Author(s)'] || 'Unknown author' }));
+  const cells = columns.filter((c) => c !== 'Author(s)').map((c) => el('span', { className: `cell${book[c] ? '' : ' blank'}` },
+    el('small', { textContent: `${c} ` }), book[c] || '–'));
+  const content = [spine, name, el('span', { className: 'cells' }, ...cells)];
+
   if (state.view === 'removed') {
     const restore = el('button', { type: 'button', textContent: 'Restore' });
     restore.setAttribute('aria-label', `Restore ${book.Title}`);
@@ -224,6 +241,74 @@ function rowFor(book) {
   button.onclick = () => openEditor(book);
   return el('li', {}, button);
 }
+
+/* ---------- Choosing columns ---------- */
+
+function openColumns() {
+  const shown = shownColumns();
+  const filled = (c) => state.books.some((b) => b[c]);
+  const box = (c) => {
+    const input = el('input', { type: 'checkbox', value: c, checked: shown.includes(c) });
+    input.onchange = () => {
+      const chosen = [...$('columns').querySelectorAll('input:checked')].map((i) => i.value);
+      localStorage.setItem('columns', JSON.stringify(chosen));
+      render();
+    };
+    return el('label', {}, input, c === 'Author(s)' ? 'Author(s), under the title' : c);
+  };
+  const empty = L.VIEW_COLUMNS.filter((c) => !filled(c));
+  $('column-boxes').replaceChildren(...L.VIEW_COLUMNS.filter(filled).map(box));
+  $('empty-boxes').replaceChildren(...empty.map(box));
+  $('empty-heading').hidden = !empty.length;
+  if (!$('columns').open) $('columns').showModal();
+}
+$('open-columns').onclick = openColumns;
+$('columns-done').onclick = () => $('columns').close();
+$('columns-reset').onclick = () => { localStorage.removeItem('columns'); render(); openColumns(); };
+narrow.addEventListener('change', () => { if (!$('library').hidden) render(); });
+
+/* ---------- Choosing colors ---------- */
+
+const colorInputs = () => [...$('color-rows').querySelectorAll('input')];
+function colorChanges() {
+  const changes = {};
+  for (const input of colorInputs()) {
+    const { genre } = input.dataset;
+    if (input.value !== genreColor(genre).toLowerCase()) changes[genre] = input.value === L.defaultColor(genre) ? null : input.value;
+  }
+  return changes;
+}
+function openColors() {
+  const counts = new Map();
+  for (const b of state.books) if (b.Genre) counts.set(b.Genre, (counts.get(b.Genre) || 0) + 1);
+  $('colors-error').hidden = true;
+  $('color-rows').replaceChildren(...[...counts].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).map(([genre, n]) => {
+    const input = el('input', { type: 'color', value: genreColor(genre) });
+    input.dataset.genre = genre;
+    return el('label', {}, input, el('span', { textContent: genre }), el('small', { textContent: `${n.toLocaleString()} ${n === 1 ? 'book' : 'books'}` }));
+  }));
+  $('colors').showModal();
+}
+async function closeColors() {
+  if (state.busy) return;
+  if (Object.keys(colorChanges()).length && !await ask('Discard your color changes?', 'Your new colors have not been saved.', 'Discard changes')) return;
+  $('colors').close();
+}
+$('open-colors').onclick = openColors;
+$('colors-cancel').onclick = closeColors;
+$('colors').addEventListener('cancel', (e) => { e.preventDefault(); closeColors(); });
+$('colors-reset').onclick = () => colorInputs().forEach((i) => { i.value = L.defaultColor(i.dataset.genre); });
+$('colors-save').onclick = async () => {
+  const changes = colorChanges();
+  if (!Object.keys(changes).length) { $('colors').close(); return; }
+  $('colors-error').hidden = true;
+  const ok = await change($('colors-save'), () => S.saveColors(changes), 'Colors saved.', (e) => {
+    $('colors-error').textContent = e.message;
+    $('colors-error').hidden = false;
+    $('colors-error').scrollIntoView({ block: 'nearest' });
+  });
+  if (ok) $('colors').close();
+};
 
 /* ---------- Changing books ---------- */
 
@@ -395,7 +480,7 @@ async function start() {
   S.configure({ sheetId, clientId: GOOGLE_CLIENT_ID });
   const saved = await store.load();
   if (!saved) return showConnect();
-  Object.assign(state, { books: saved.books, removed: saved.removed, duplicates: L.duplicateIds(saved.books) });
+  Object.assign(state, { books: saved.books, removed: saved.removed, colors: saved.colors || {}, duplicates: L.duplicateIds(saved.books) });
   showLibrary();
   synced(saved.at);
   if (S.signedIn() && navigator.onLine) await refresh().catch((e) => toast(e.message));

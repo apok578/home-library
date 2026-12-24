@@ -22,6 +22,34 @@ export const LONG_FIELDS = ['Description', 'Notes', 'Review', 'Edition Notes'];
 export const NUMBER_FIELDS = ['Page Count', 'Copies'];
 export const DATE_FIELDS = ['Date Added', 'Began', 'Completed', 'Review Date'];
 
+/** Columns that can be shown or hidden. The title always shows. */
+export const VIEW_COLUMNS = COLUMNS.filter((c) => c !== 'Book ID' && c !== 'Title');
+export const WIDE_VIEW = ['Author(s)', 'Format', 'Genre', 'Cover / List Price', 'Market / Resale Price', 'Date Added'];
+export const NARROW_VIEW = ['Author(s)', 'Genre', 'Cover / List Price'];
+
+// Starting spine colors, chosen so the largest genres are easy to tell apart.
+const GENRE_COLORS = {
+  'Fiction': '#8c2f39', 'Philosophy': '#1f4e79', 'Poetry': '#8a63b8', 'Science Fiction & Fantasy': '#0f8b8d',
+  'History': '#a8651e', 'Nonfiction': '#8b9080', 'Biography & Memoir': '#d9a02b', 'Religion & Spirituality': '#4b2e6b',
+  'Essays & Criticism': '#cf5a2b', "Children's & Young Adult": '#3fa34d', 'Arts & Literature': '#c2588b',
+  'Politics & Society': '#3a3836', 'Psychology & Self-Help': '#5aa9d6', 'Cooking & Food': '#e58a73',
+  'Science & Nature': '#24613f', 'Reference & Language': '#6b4a33', 'Travel & Geography': '#9bb83b', 'Drama': '#e0447c',
+  'Comics & Graphic Novels': '#f0cb3c', 'Art, Design & Photography': '#b99add', 'Politics & Social Sciences': '#7488b5',
+  'Economics & Business': '#5f6b1c', 'Health & Medicine': '#e9a9b0', 'Games & Hobbies': '#35b8a6',
+  'Technology & Computing': '#3a3f9b', 'Politics & History': '#8f7f5f', 'Music & Film': '#a83279', 'Travel': '#7ccba3',
+  'Home & Garden': '#b9cc9c', 'Graphic Novels & Comics': '#d6b257',
+};
+const SPARE_COLORS = ['#7b3f61', '#2f6f8f', '#b5732d', '#58795a', '#93506b', '#40608f', '#a08a3c', '#6a5a8c'];
+
+export const isColor = (s) => /^#[0-9a-f]{6}$/i.test(s || '');
+export function defaultColor(genre) {
+  if (!genre) return '#a59c8d';
+  if (Object.hasOwn(GENRE_COLORS, genre)) return GENRE_COLORS[genre];
+  let h = 0;
+  for (const ch of genre) h = (h * 31 + ch.codePointAt(0)) % 9973;
+  return SPARE_COLORS[h % SPARE_COLORS.length];
+}
+
 const BOOK_TABS = ['Books', 'Shelf Books', 'Libib Library'];
 
 // Heading in "All Books" -> heading in "Library"
