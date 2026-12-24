@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; connect-src 'self' https://sheets.googleapis.com https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="theme-color" content="#1a6b51">
+<title>Home Library</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="styles.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="top">
+  <h1>Home Library</h1>
+  <p id="sync" role="status"></p>
+  <button id="refresh" class="quiet" type="button" hidden>Refresh</button>
+  <button id="menu-open" class="quiet" type="button" popovertarget="menu" hidden>Menu</button>
+  <div id="menu" popover>
+    <button id="show-removed" type="button">Removed books</button>
+    <button id="install" type="button" hidden>Install app</button>
+    <button id="forget" type="button">Sign out and clear this device</button>
+  </div>
+</header>
+
+<main>
+  <section id="start" class="panel" hidden></section>
+
+  <section id="library" hidden>
+    <div class="tools">
+      <div class="search">
+        <label class="sr" for="column">Search in column</label>
+        <select id="column"></select>
+        <label class="sr" for="query">Search for</label>
+        <input id="query" type="search" placeholder="Search books" autocomplete="off" enterkeyhint="search">
+      </div>
+      <div class="sort">
+        <label for="sort">Sort by</label>
+        <select id="sort"></select>
+        <button id="direction" type="button"></button>
+      </div>
+      <button id="add" class="primary" type="button">Add book</button>
+    </div>
+    <div class="filters" role="group" aria-label="Show">
+      <button type="button" data-filter="all">All</button>
+      <button type="button" data-filter="Physical">Physical</button>
+      <button type="button" data-filter="eBook">eBooks</button>
+      <button type="button" data-filter="duplicates">Possible duplicates</button>
+    </div>
+    <div id="removed-bar" hidden>
+      <h2>Removed books</h2>
+      <button id="back" type="button">Back to library</button>
+    </div>
+    <p id="count" role="status"></p>
+    <ul id="list"></ul>
+    <p id="empty" hidden></p>
+    <button id="more" type="button" hidden>Show more</button>
+  </section>
+</main>
+
+<dialog id="editor" aria-labelledby="editor-title">
+  <form id="form" novalidate>
+    <header><h2 id="editor-title"></h2><button id="editor-close" class="quiet" type="button">Close</button></header>
+    <div class="body">
+      <p id="editor-error" class="error" role="alert" hidden></p>
+      <div id="main-fields" class="fields"></div>
+      <details><summary>More fields</summary><div id="more-fields" class="fields"></div></details>
+    </div>
+    <footer>
+      <button id="remove" class="danger" type="button">Remove book</button>
+      <button id="save" class="primary" type="submit">Save</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="ask" aria-labelledby="ask-title">
+  <h2 id="ask-title"></h2>
+  <p id="ask-body"></p>
+  <footer><button id="ask-no" type="button">Cancel</button><button id="ask-yes" class="primary" type="button"></button></footer>
+</dialog>
+
+<div id="toast" role="status" popover="manual"></div>
+<noscript>Home Library needs JavaScript turned on.</noscript>
+</body>
+</html>
