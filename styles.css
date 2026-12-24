@@ -84,7 +84,6 @@ main { max-width: 1400px; margin: 0 auto; padding: 20px max(16px, env(safe-area-
 button.row:hover { background: #f5efe1; }
 .row:focus-visible { outline-offset: -3px; }
 .spine { display: inline-block; justify-self: center; width: 14px; height: 42px; border-radius: 2px 2px 0 0; background: linear-gradient(#fff6 0 0) 0 7px / 100% 2px no-repeat, linear-gradient(#fff6 0 0) 0 31px / 100% 2px no-repeat, var(--spine, var(--oak)); box-shadow: inset 0 0 0 1px #0003; }
-.spine.ebook { background: none; box-shadow: none; border: 2px solid var(--spine, var(--oak)); }
 .spine.thin { width: 6px; }
 .spine.thick { width: 24px; }
 .name { min-width: 0; }

@@ -219,7 +219,7 @@ function layOut() {
 function rowFor(book) {
   // The spine is as thick as the book: page count sets its width, genre its color.
   const pages = Number(String(book['Page Count']).replace(/\D/g, '')) || 0;
-  const spine = el('span', { className: `spine${book.Format === 'eBook' ? ' ebook' : ''}` });
+  const spine = el('span', { className: 'spine' });
   spine.style.width = `${Math.min(24, Math.max(6, pages / 32))}px`;
   spine.style.setProperty('--spine', genreColor(book.Genre));
   spine.setAttribute('aria-hidden', 'true');
