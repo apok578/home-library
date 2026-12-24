@@ -10,7 +10,7 @@ const isLocal = ['localhost', '127.0.0.1'].includes(location.hostname);
 const demo = isLocal && new URLSearchParams(location.search).has('demo');
 
 const state = {
-  books: [], removed: [], colors: {}, duplicates: new Set(),
+  books: [], removed: [], fields: [], colors: {}, duplicates: new Set(),
   view: 'library', filter: 'all', column: '', query: '', sort: 'title', dir: 1,
   shown: PAGE, results: [], busy: false,
 };
@@ -145,10 +145,21 @@ function synced(at) {
 
 /* ---------- The list ---------- */
 
+/** Leave out unused fields, apart from the kept ones. One comes back once a book has a value for it. */
+function listFields() {
+  state.fields = L.usedFields(state.books);
+  if (!state.fields.includes(state.column)) state.column = '';
+  $('column').replaceChildren(el('option', { value: '', textContent: 'All columns' }),
+    ...state.fields.map((c) => el('option', { value: c, textContent: c })));
+  $('column').value = state.column;
+  $('query').placeholder = state.column ? `Search ${state.column}` : 'Search books';
+}
+
 function showLibrary() {
   $('start').hidden = true;
   $('library').hidden = false;
   $('refresh').hidden = $('menu-open').hidden = false;
+  listFields();
   render();
 }
 
@@ -199,7 +210,7 @@ const savedColumns = () => { try { return JSON.parse(localStorage.getItem('colum
 function shownColumns() {
   const saved = savedColumns();
   const chosen = Array.isArray(saved) ? saved : narrow.matches ? L.NARROW_VIEW : L.WIDE_VIEW;
-  const list = L.VIEW_COLUMNS.filter((c) => chosen.includes(c));
+  const list = L.VIEW_COLUMNS.filter((c) => chosen.includes(c) && state.fields.includes(c));
   return state.view === 'removed' ? [...list, 'Removed On'] : list;
 }
 const minWidth = (c) => (L.LONG_FIELDS.includes(c) || c === 'Source URL' ? 230
@@ -246,7 +257,6 @@ function rowFor(book) {
 
 function openColumns() {
   const shown = shownColumns();
-  const filled = (c) => state.books.some((b) => b[c]);
   const box = (c) => {
     const input = el('input', { type: 'checkbox', value: c, checked: shown.includes(c) });
     input.onchange = () => {
@@ -256,10 +266,7 @@ function openColumns() {
     };
     return el('label', {}, input, c === 'Author(s)' ? 'Author(s), under the title' : c);
   };
-  const empty = L.VIEW_COLUMNS.filter((c) => !filled(c));
-  $('column-boxes').replaceChildren(...L.VIEW_COLUMNS.filter(filled).map(box));
-  $('empty-boxes').replaceChildren(...empty.map(box));
-  $('empty-heading').hidden = !empty.length;
+  $('column-boxes').replaceChildren(...L.VIEW_COLUMNS.filter((c) => state.fields.includes(c)).map(box));
   if (!$('columns').open) $('columns').showModal();
 }
 $('open-columns').onclick = openColumns;
@@ -371,7 +378,7 @@ function openEditor(book) {
   $('remove').hidden = !book;
   $('editor-error').hidden = true;
   $('main-fields').replaceChildren(...L.MAIN_FIELDS.map((c) => fieldFor(c, original[c])));
-  $('more-fields').replaceChildren(...L.COLUMNS.filter((c) => c !== 'Book ID' && !L.MAIN_FIELDS.includes(c)).map((c) => fieldFor(c, original[c])));
+  $('more-fields').replaceChildren(...state.fields.filter((c) => !L.MAIN_FIELDS.includes(c)).map((c) => fieldFor(c, original[c])));
   document.querySelector('#form details').open = false;
   $('editor').showModal();
   document.querySelector('.body').scrollTop = 0;
@@ -428,8 +435,6 @@ $('editor').addEventListener('cancel', (e) => { e.preventDefault(); closeEditor(
 
 /* ---------- Toolbar ---------- */
 
-$('column').append(el('option', { value: '', textContent: 'All columns' }),
-  ...L.COLUMNS.filter((c) => c !== 'Book ID').map((c) => el('option', { value: c, textContent: c })));
 $('sort').append(...Object.entries(L.SORTS).map(([value, s]) => el('option', { value, textContent: s.label })));
 
 let typing;

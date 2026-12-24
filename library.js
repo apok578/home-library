@@ -24,6 +24,11 @@ export const DATE_FIELDS = ['Date Added', 'Began', 'Completed', 'Review Date'];
 
 /** Columns that can be shown or hidden. The title always shows. */
 export const VIEW_COLUMNS = COLUMNS.filter((c) => c !== 'Book ID' && c !== 'Title');
+// Listed even while empty, because the owner plans to use them.
+const KEPT_FIELDS = ['Tags', 'Status', 'Rating', 'Review', 'Review Date', 'Began', 'Completed'];
+/** Fields worth listing: the everyday and kept ones, plus any that at least one book uses. */
+export const usedFields = (books) => COLUMNS.filter((c) => c !== 'Book ID'
+  && (MAIN_FIELDS.includes(c) || KEPT_FIELDS.includes(c) || books.some((b) => b[c])));
 export const WIDE_VIEW = ['Author(s)', 'Format', 'Genre', 'Cover / List Price', 'Market / Resale Price', 'Date Added'];
 export const NARROW_VIEW = ['Author(s)', 'Genre', 'Cover / List Price'];
 
