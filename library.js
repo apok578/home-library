@@ -14,9 +14,9 @@ export const COLUMNS = [
 export const REMOVED_COLUMNS = [...COLUMNS, 'Removed On'];
 
 export const MAIN_FIELDS = [
-  'Title', 'Author(s)', 'Format', 'Genre', 'Sub-Genre', 'Cover / List Price',
-  'Market / Resale Price', 'Date Added', 'ISBN-13', 'Page Count', 'Copies', 'Publisher',
-  'Publish Date', 'Notes',
+  'Title', 'Author(s)', 'Format', 'Genre', 'Sub-Genre', 'Status',
+  'Date Added', 'ISBN-13', 'Page Count', 'Copies', 'Publisher',
+  'Publish Date', 'Description', 'Notes',
 ];
 export const LONG_FIELDS = ['Description', 'Notes', 'Review', 'Edition Notes'];
 export const STATUSES = ['To be Read', 'Currently Reading', 'Read'];
@@ -25,8 +25,8 @@ export const DATE_FIELDS = ['Date Added', 'Began', 'Completed', 'Review Date'];
 
 /** Columns that can be shown or hidden. The title always shows. */
 export const VIEW_COLUMNS = COLUMNS.filter((c) => c !== 'Book ID' && c !== 'Title');
-// Listed even while empty, because the owner plans to use them.
-const KEPT_FIELDS = ['Tags', 'Status', 'Rating', 'Review', 'Review Date', 'Began', 'Completed'];
+// Under "More fields", but listed even while empty because the owner uses or plans to use them.
+const KEPT_FIELDS = ['Cover / List Price', 'Market / Resale Price', 'Tags', 'Rating', 'Review', 'Review Date', 'Began', 'Completed'];
 /** Fields worth listing: the everyday and kept ones, plus any that at least one book uses. */
 export const usedFields = (books) => COLUMNS.filter((c) => c !== 'Book ID'
   && (MAIN_FIELDS.includes(c) || KEPT_FIELDS.includes(c) || books.some((b) => b[c])));
