@@ -159,6 +159,7 @@ function render() {
   document.querySelector('.filters').hidden = $('open-colors').hidden = removedView;
   $('add').hidden = removedView || !state.canEdit;
   $('removed-bar').hidden = !removedView;
+  $('duplicates-bar').hidden = removedView || state.filter !== 'duplicates' || !state.canEdit || !state.duplicates.size;
 
   let books = removedView ? state.removed : state.books;
   if (!removedView && state.filter === 'duplicates') books = books.filter((b) => state.duplicates.has(b['Book ID']));
@@ -186,7 +187,8 @@ function render() {
   $('empty').hidden = books.length > 0;
   $('empty').textContent = labelled ? 'No books match all of these. Try removing a filter above.'
     : state.query ? 'No books match. Try another word, or search all columns.'
-    : removedView ? 'Books you remove will appear here.' : 'No books here yet.';
+    : removedView ? 'Books you remove will appear here.'
+    : state.filter === 'duplicates' ? 'No possible duplicates.' : 'No books here yet.';
   state.shown = PAGE;
   $('shelf').hidden = !books.length;
   layOut();
@@ -470,6 +472,98 @@ $('remove').onclick = async () => {
   const ok = await change($('remove'), () => S.removeBook(original['Book ID']), `Removed “${original.Title}”.`, (e) => formError(e.message));
   if (ok) $('editor').close();
 };
+
+/* Removing duplicates in one go */
+
+let plan = [];
+let stopCleaning = false;
+const leftAlone = new Set(); // kept books whose sets were unticked, remembered if the list is shown again
+const plural = (n) => `${n.toLocaleString()} ${n === 1 ? 'book' : 'books'}`;
+const chosenExtras = () => [...$('cleaning-list').querySelectorAll('input:checked')].flatMap((i) => plan[i.value].extras.map((x) => x.book));
+
+function countExtras() {
+  const n = chosenExtras().length;
+  $('cleaning-go').textContent = `Remove ${plural(n)}`;
+  $('cleaning-go').disabled = !n;
+}
+
+function cleaningError(message) {
+  $('cleaning-error').textContent = message;
+  $('cleaning-error').hidden = !message;
+  if (message) $('cleaning-error').scrollIntoView({ block: 'nearest' });
+}
+
+function listPlan() {
+  // Sets whose titles differ may not be true duplicates, so they come first.
+  plan = L.duplicatePlan(state.books).sort((a, b) => b.titlesDiffer - a.titlesDiffer);
+  const line = (text, className = '') => el('span', { textContent: text, className });
+  const about = (b) => `${b.Title || 'Untitled'} (${L.filledFields(b).length} details)`;
+  $('cleaning-list').replaceChildren(...plan.map(({ keep, extras, titlesDiffer }, i) => el('li', {}, el('label', {},
+    el('input', { type: 'checkbox', value: i, checked: !leftAlone.has(keep['Book ID']), onchange: (e) => {
+      if (e.target.checked) leftAlone.delete(keep['Book ID']); else leftAlone.add(keep['Book ID']);
+      countExtras();
+    } }),
+    el('span', {}, el('b', { textContent: `Keep ${about(keep)}` }),
+      line([keep['Author(s)'], keep.Format, keep['ISBN-13'] || keep.ISBN].filter(Boolean).join(' · ')),
+      ...(titlesDiffer ? [line('The titles are different. Check that these are the same book.', 'warn')] : []),
+      ...extras.flatMap(({ book, onlyIn }) => [line(`Remove ${about(book)}`),
+        ...(onlyIn.length ? [line(`Only the removed copy has: ${onlyIn.join(', ')}`, 'warn')] : [])]))))));
+  countExtras();
+}
+
+$('clean').onclick = async () => {
+  if (state.busy) return;
+  $('clean').disabled = true;
+  try {
+    await refresh(); // choose from what the sheet holds now
+    listPlan();
+    cleaningError('');
+    if (plan.length) $('cleaning').showModal(); else toast('No duplicates left.');
+  } catch (e) { toast(e.message); }
+  $('clean').disabled = false;
+};
+
+$('cleaning-go').onclick = async () => {
+  if (state.busy) return;
+  const extras = chosenExtras();
+  const boxes = $('cleaning-list').querySelectorAll('input');
+  state.busy = $('cleaning-go').disabled = true;
+  stopCleaning = false;
+  boxes.forEach((b) => { b.disabled = true; });
+  $('cleaning-cancel').textContent = 'Stop';
+  cleaningError('');
+  let done = 0;
+  let problem = '';
+  for (const book of extras) {
+    if (stopCleaning) break;
+    $('cleaning-go').textContent = `Removing ${done + 1} of ${extras.length}…`;
+    try { await S.removeBook(book['Book ID']); } catch (e) {
+      if (!(e instanceof S.ConflictError)) { problem = e.message; break; } // a conflict means it's already gone
+    }
+    done++;
+  }
+  let stale = false;
+  try { await refresh(); } catch { stale = true; }
+  state.busy = false;
+  $('cleaning-cancel').disabled = false;
+  $('cleaning-cancel').textContent = 'Cancel';
+  if (problem && !stale) {
+    listPlan();
+    cleaningError(`Removed ${done} of ${extras.length}, then stopped. ${problem}`);
+    if (plan.length) return;
+  }
+  $('cleaning').close();
+  toast(`Removed ${plural(done)}${done < extras.length ? ` of ${extras.length}` : ''}.${stale ? " The list couldn't refresh, so tap Refresh." : ' You can restore them from Menu > Removed books.'}`);
+};
+
+function closeCleaning() {
+  if (!state.busy) { $('cleaning').close(); return; }
+  stopCleaning = true; // finishes the book being moved first
+  $('cleaning-cancel').disabled = true;
+  $('cleaning-cancel').textContent = 'Stopping…';
+}
+$('cleaning-cancel').onclick = closeCleaning;
+$('cleaning').addEventListener('cancel', (e) => { e.preventDefault(); closeCleaning(); });
 
 async function closeEditor() {
   if (state.busy) return;

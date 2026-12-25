@@ -73,6 +73,10 @@
       <h2>Removed books</h2>
       <button id="back" type="button">Back to library</button>
     </div>
+    <div id="duplicates-bar" hidden>
+      <p>These books share an ISBN and format with another book.</p>
+      <button id="clean" type="button">Remove all duplicates</button>
+    </div>
     <div id="chosen" role="group" aria-label="Filters in use" hidden></div>
     <p id="count" role="status"></p>
     <div id="shelf">
@@ -145,6 +149,16 @@
     <div id="color-rows"></div>
   </div>
   <footer><button id="colors-reset" type="button">Use standard colors</button><button id="colors-cancel" type="button">Cancel</button><button id="colors-save" class="primary" type="button">Save colors</button></footer>
+</dialog>
+
+<dialog id="cleaning" class="sheet" aria-labelledby="cleaning-title">
+  <header><h2 id="cleaning-title">Remove duplicates</h2></header>
+  <div class="body">
+    <p id="cleaning-error" class="error" role="alert" hidden></p>
+    <p>The copy with the most details stays. The others move to Removed books, where you can restore them. Untick any you want to leave alone.</p>
+    <ul id="cleaning-list"></ul>
+  </div>
+  <footer><button id="cleaning-cancel" type="button">Cancel</button><button id="cleaning-go" class="primary" type="button"></button></footer>
 </dialog>
 
 <dialog id="devices" class="sheet" aria-labelledby="devices-title">

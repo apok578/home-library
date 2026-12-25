@@ -172,14 +172,36 @@ export function withLabels(books, labels) {
   }, books);
 }
 
-/** IDs of books sharing an ISBN-13 with another book of the same format. */
-export function duplicateIds(books) {
+/** Sets of two or more books sharing an ISBN-13 and format. */
+export function duplicateGroups(books) {
   const groups = new Map();
   for (const b of books) {
     const isbn = isbn13(b['ISBN-13']) || isbn13(b.ISBN);
     if (!isbn) continue;
     const k = `${b.Format}|${isbn}`;
-    groups.set(k, [...(groups.get(k) || []), b['Book ID']]);
+    groups.set(k, [...(groups.get(k) || []), b]);
   }
-  return new Set([...groups.values()].filter((g) => g.length > 1).flat());
+  return [...groups.values()].filter((g) => g.length > 1);
+}
+export const duplicateIds = (books) => new Set(duplicateGroups(books).flat().map((b) => b['Book ID']));
+
+// Record-keeping says nothing about the book, and duplicates share their ISBN.
+const INFO_FIELDS = COLUMNS.filter((c) => !['Book ID', 'Source Tab', 'Libib ID', 'ISBN', 'ISBN-13', 'ISBN-10'].includes(c));
+export const filledFields = (book) => INFO_FIELDS.filter((c) => String(book[c] || '').trim());
+
+/**
+ * For each set of duplicates, keep the book with the most fields filled in. A tie goes to the one
+ * with more text, then to the one higher in the sheet. `onlyIn` lists what the kept book lacks.
+ */
+export function duplicatePlan(books) {
+  const length = (b) => INFO_FIELDS.reduce((n, c) => n + String(b[c] || '').trim().length, 0);
+  return duplicateGroups(books).map((group) => {
+    const [keep, ...extras] = [...group].sort((a, b) => filledFields(b).length - filledFields(a).length || length(b) - length(a));
+    const kept = filledFields(keep);
+    return {
+      keep,
+      extras: extras.map((book) => ({ book, onlyIn: filledFields(book).filter((c) => !kept.includes(c)) })),
+      titlesDiffer: extras.some((b) => sortText(b.Title) !== sortText(keep.Title)),
+    };
+  });
 }
