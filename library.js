@@ -172,18 +172,28 @@ export function withLabels(books, labels) {
   }, books);
 }
 
-/** Sets of two or more books sharing an ISBN-13 and format. */
-export function duplicateGroups(books) {
+/** What duplicates have in common: format and ISBN-13. Empty when a book has no usable ISBN. */
+export function duplicateKey(book) {
+  const isbn = isbn13(book['ISBN-13']) || isbn13(book.ISBN);
+  return isbn && `${book.Format} ${isbn}`;
+}
+
+/**
+ * `distinct` maps the IDs of books marked "not a duplicate" to the key they had at the time,
+ * so a mark lapses if the book's ISBN or format is changed.
+ */
+export const isDistinct = (book, distinct) => Boolean(distinct[book['Book ID']]) && distinct[book['Book ID']] === duplicateKey(book);
+
+/** Sets of two or more unmarked books sharing an ISBN-13 and format. */
+export function duplicateGroups(books, distinct) {
   const groups = new Map();
   for (const b of books) {
-    const isbn = isbn13(b['ISBN-13']) || isbn13(b.ISBN);
-    if (!isbn) continue;
-    const k = `${b.Format}|${isbn}`;
-    groups.set(k, [...(groups.get(k) || []), b]);
+    const k = duplicateKey(b);
+    if (k && !isDistinct(b, distinct)) groups.set(k, [...(groups.get(k) || []), b]);
   }
   return [...groups.values()].filter((g) => g.length > 1);
 }
-export const duplicateIds = (books) => new Set(duplicateGroups(books).flat().map((b) => b['Book ID']));
+export const duplicateIds = (books, distinct) => new Set(duplicateGroups(books, distinct).flat().map((b) => b['Book ID']));
 
 // Record-keeping says nothing about the book, and duplicates share their ISBN.
 const INFO_FIELDS = COLUMNS.filter((c) => !['Book ID', 'Source Tab', 'Libib ID', 'ISBN', 'ISBN-13', 'ISBN-10'].includes(c));
@@ -193,9 +203,9 @@ export const filledFields = (book) => INFO_FIELDS.filter((c) => String(book[c] |
  * For each set of duplicates, keep the book with the most fields filled in. A tie goes to the one
  * with more text, then to the one higher in the sheet. `onlyIn` lists what the kept book lacks.
  */
-export function duplicatePlan(books) {
+export function duplicatePlan(books, distinct) {
   const length = (b) => INFO_FIELDS.reduce((n, c) => n + String(b[c] || '').trim().length, 0);
-  return duplicateGroups(books).map((group) => {
+  return duplicateGroups(books, distinct).map((group) => {
     const [keep, ...extras] = [...group].sort((a, b) => filledFields(b).length - filledFields(a).length || length(b) - length(a));
     const kept = filledFields(keep);
     return {

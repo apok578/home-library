@@ -72,11 +72,15 @@ function toColors(rows) {
   return Object.fromEntries(rows.slice(1).filter((r) => r[0] && isColor(r[1])));
 }
 
+// "Not a duplicate" marks share the App Settings tab with the colors, one row per book.
+const MARK = 'Not a duplicate: ';
+const toDistinct = (rows) => Object.fromEntries(rows.slice(1).filter((r) => r[0]?.startsWith(MARK) && r[1]).map((r) => [r[0].slice(MARK.length), r[1]]));
+
 export async function readLibrary() {
   const data = await call('read');
   return {
     books: toBooks(data.library, 'Library'), removed: toBooks(data.removed, 'Removed'),
-    colors: toColors(data.settings), canEdit: data.canEdit,
+    colors: toColors(data.settings), distinct: toDistinct(data.settings), canEdit: data.canEdit,
   };
 }
 
@@ -92,5 +96,7 @@ export const updateBook = (before, changes) => call('update', {
 export const removeBook = (id) => call('move', { id, date: today() });
 export const restoreBook = (id) => call('move', { id, restore: true });
 export const saveColors = (changes) => call('colors', { changes });
+/** Marks by book ID; null takes a mark away. The helper script saves them the same way as colors. */
+export const saveDistinct = (marks) => saveColors(Object.fromEntries(Object.entries(marks).map(([id, key]) => [MARK + id, key])));
 export const viewLink = async () => linkFor((await call('viewKey')).key);
 export const editLink = () => linkFor(connection.key);

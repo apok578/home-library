@@ -10,7 +10,7 @@ const isLocal = ['localhost', '127.0.0.1'].includes(location.hostname);
 const demo = isLocal && new URLSearchParams(location.search).has('demo');
 
 const state = {
-  books: [], removed: [], fields: [], colors: {}, canEdit: true, duplicates: new Set(),
+  books: [], removed: [], fields: [], colors: {}, distinct: {}, canEdit: true, duplicates: new Set(),
   view: 'library', filter: 'all', labels: {}, column: '', query: '', sort: 'title', dir: 1,
   shown: PAGE, results: [], busy: false,
 };
@@ -111,12 +111,12 @@ async function refresh() {
   try {
     const fresh = await S.readLibrary();
     if (turn !== latest) return; // a newer read has started, so this one may be out of date
-    const { books, removed, colors, canEdit } = state;
-    const unchanged = !$('library').hidden && JSON.stringify(fresh) === JSON.stringify({ books, removed, colors, canEdit });
+    const { books, removed, colors, distinct, canEdit } = state;
+    const unchanged = !$('library').hidden && JSON.stringify(fresh) === JSON.stringify({ books, removed, colors, distinct, canEdit });
     const at = new Date();
     if (!unchanged) {
       Object.assign(state, fresh);
-      state.duplicates = L.duplicateIds(state.books);
+      state.duplicates = L.duplicateIds(state.books, state.distinct);
     }
     await store.save({ ...fresh, at });
     if (!unchanged) showLibrary(); // otherwise keep the reader's place in the list
@@ -159,10 +159,19 @@ function render() {
   document.querySelector('.filters').hidden = $('open-colors').hidden = removedView;
   $('add').hidden = removedView || !state.canEdit;
   $('removed-bar').hidden = !removedView;
-  $('duplicates-bar').hidden = removedView || state.filter !== 'duplicates' || !state.canEdit || !state.duplicates.size;
+  const marked = state.books.filter((b) => L.isDistinct(b, state.distinct));
+  if (state.filter === 'marked' && !marked.length) state.filter = 'duplicates';
+  const markedView = state.filter === 'marked';
+  $('duplicates-bar').hidden = removedView || !state.canEdit || !(markedView || (state.filter === 'duplicates' && (state.duplicates.size || marked.length)));
+  $('duplicates-about').textContent = markedView ? 'You marked these books as not duplicates.'
+    : state.duplicates.size ? 'These books share an ISBN and format with another book.' : '';
+  $('clean').hidden = markedView || !state.duplicates.size;
+  $('show-marked').hidden = !marked.length;
+  $('show-marked').textContent = markedView ? 'Back to possible duplicates' : `Show ${marked.length.toLocaleString()} marked as not duplicates`;
 
   let books = removedView ? state.removed : state.books;
   if (!removedView && state.filter === 'duplicates') books = books.filter((b) => state.duplicates.has(b['Book ID']));
+  else if (!removedView && markedView) books = marked;
   else if (!removedView && state.filter !== 'all') books = books.filter((b) => b.Format === state.filter);
   const total = books.length;
   books = L.searchBooks(books, state.column, state.query);
@@ -178,7 +187,7 @@ function render() {
   $('count').textContent = state.query || labelled
     ? `${books.length.toLocaleString()} of ${total.toLocaleString()} books match`
     : `${total.toLocaleString()} ${total === 1 ? 'book' : 'books'}`;
-  document.querySelectorAll('[data-filter]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.filter === state.filter));
+  document.querySelectorAll('[data-filter]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.filter === (markedView ? 'duplicates' : state.filter)));
   $('sort').value = state.sort;
   const kind = { cover: ['Low to high', 'High to low'], market: ['Low to high', 'High to low'], added: ['Oldest first', 'Newest first'] }[state.sort] || ['A to Z', 'Z to A'];
   $('direction').textContent = state.dir === 1 ? kind[0] : kind[1];
@@ -258,7 +267,7 @@ function layOut() {
   const shelf = $('shelf');
   shelf.style.setProperty('--tracks', ['26px', 'minmax(230px, 2.4fr)', ...columns.map((c) => `minmax(${minWidth(c)}px, 1fr)`)].join(' '));
   shelf.style.setProperty('--least', `${26 + 230 + 28 + columns.reduce((n, c) => n + minWidth(c) + 14, 14)}px`);
-  shelf.classList.toggle('restoring', state.view === 'removed' && state.canEdit);
+  shelf.classList.toggle('restoring', state.canEdit && (state.view === 'removed' || ['duplicates', 'marked'].includes(state.filter)));
   $('heads').replaceChildren(el('span'), ...['Title', ...columns].map((c) => el('span', { textContent: c })));
 }
 
@@ -285,6 +294,13 @@ function rowFor(book) {
     restore.setAttribute('aria-label', `Restore ${book.Title}`);
     restore.onclick = () => change(restore, () => S.restoreBook(book['Book ID']), `Restored “${book.Title}”.`);
     return el('li', {}, row, restore);
+  }
+  if (!removed && state.canEdit && ['duplicates', 'marked'].includes(state.filter)) {
+    const undo = state.filter === 'marked';
+    const mark = el('button', { type: 'button', textContent: undo ? 'Undo' : 'Not a duplicate' });
+    mark.setAttribute('aria-label', undo ? `Undo not a duplicate: ${book.Title}` : `Not a duplicate: ${book.Title}`);
+    mark.onclick = () => markDistinct(mark, [book], undo);
+    return el('li', {}, row, mark);
   }
   return el('li', {}, row);
 }
@@ -473,18 +489,36 @@ $('remove').onclick = async () => {
   if (ok) $('editor').close();
 };
 
+/* Books that share an ISBN but aren't duplicates */
+
+async function markDistinct(button, books, undo = false, onError) {
+  const { shown } = state;
+  const top = window.scrollY;
+  const marks = Object.fromEntries(books.map((b) => [b['Book ID'], undo ? null : L.duplicateKey(b)]));
+  const what = books.length === 1 ? `“${books[0].Title}”` : plural(books.length);
+  const ok = await change(button, () => S.saveDistinct(marks), undo ? `${what} can be listed as a duplicate again.` : `Marked ${what} as not a duplicate.`, onError);
+  while (state.shown < shown && !$('more').hidden) showMore(); // keep the reader's place
+  window.scrollTo(0, top);
+  return ok;
+}
+$('show-marked').onclick = () => { state.filter = state.filter === 'marked' ? 'duplicates' : 'marked'; render(); };
+
 /* Removing duplicates in one go */
 
 let plan = [];
 let stopCleaning = false;
 const leftAlone = new Set(); // kept books whose sets were unticked, remembered if the list is shown again
 const plural = (n) => `${n.toLocaleString()} ${n === 1 ? 'book' : 'books'}`;
-const chosenExtras = () => [...$('cleaning-list').querySelectorAll('input:checked')].flatMap((i) => plan[i.value].extras.map((x) => x.book));
+const extrasIn = (boxes) => [...boxes].flatMap((i) => plan[i.value].extras.map((x) => x.book));
+const chosenExtras = () => extrasIn($('cleaning-list').querySelectorAll('input:checked'));
+// Marking all but the kept book clears the set, and still lets a copy added later show up beside the kept one.
+const untickedExtras = () => extrasIn($('cleaning-list').querySelectorAll('input:not(:checked)'));
 
 function countExtras() {
   const n = chosenExtras().length;
   $('cleaning-go').textContent = `Remove ${plural(n)}`;
   $('cleaning-go').disabled = !n;
+  $('cleaning-mark').hidden = !untickedExtras().length;
 }
 
 function cleaningError(message) {
@@ -495,7 +529,7 @@ function cleaningError(message) {
 
 function listPlan() {
   // Sets whose titles differ may not be true duplicates, so they come first.
-  plan = L.duplicatePlan(state.books).sort((a, b) => b.titlesDiffer - a.titlesDiffer);
+  plan = L.duplicatePlan(state.books, state.distinct).sort((a, b) => b.titlesDiffer - a.titlesDiffer);
   const line = (text, className = '') => el('span', { textContent: text, className });
   const about = (b) => `${b.Title || 'Untitled'} (${L.filledFields(b).length} details)`;
   $('cleaning-list').replaceChildren(...plan.map(({ keep, extras, titlesDiffer }, i) => el('li', {}, el('label', {},
@@ -523,6 +557,22 @@ $('clean').onclick = async () => {
   $('clean').disabled = false;
 };
 
+$('cleaning-mark').onclick = async () => {
+  if (state.busy) return;
+  cleaningError('');
+  const boxes = $('cleaning-list').querySelectorAll('input');
+  boxes.forEach((b) => { b.disabled = true; });
+  $('cleaning-go').disabled = $('cleaning-cancel').disabled = true;
+  const ok = await markDistinct($('cleaning-mark'), untickedExtras(), false, (e) => cleaningError(e.message));
+  $('cleaning-cancel').disabled = false;
+  $('cleaning-cancel').textContent = 'Cancel';
+  boxes.forEach((b) => { b.disabled = false; });
+  countExtras();
+  if (!ok) return;
+  listPlan();
+  if (!plan.length) $('cleaning').close();
+};
+
 $('cleaning-go').onclick = async () => {
   if (state.busy) return;
   const extras = chosenExtras();
@@ -531,6 +581,7 @@ $('cleaning-go').onclick = async () => {
   stopCleaning = false;
   boxes.forEach((b) => { b.disabled = true; });
   $('cleaning-cancel').textContent = 'Stop';
+  $('cleaning-mark').hidden = true;
   cleaningError('');
   let done = 0;
   let problem = '';
@@ -738,7 +789,7 @@ async function start() {
   if (!S.connected()) return showConnect();
   const saved = await store.load();
   if (saved) {
-    Object.assign(state, { books: saved.books, removed: saved.removed, colors: saved.colors || {}, canEdit: saved.canEdit !== false, duplicates: L.duplicateIds(saved.books) });
+    Object.assign(state, { books: saved.books, removed: saved.removed, colors: saved.colors || {}, distinct: saved.distinct || {}, canEdit: saved.canEdit !== false, duplicates: L.duplicateIds(saved.books, saved.distinct || {}) });
     showLibrary();
     synced(saved.at);
   }
