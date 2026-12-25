@@ -406,7 +406,7 @@ function fieldFor(column, value) {
 }
 
 function wrap(column, input, ...extra) {
-  const wide = column === 'Title' || column === 'Source URL' || L.LONG_FIELDS.includes(column);
+  const wide = ['Title', 'Author(s)', 'Source URL'].includes(column) || L.LONG_FIELDS.includes(column);
   return el('div', { className: `field${wide ? ' wide' : ''}` }, el('label', { htmlFor: input.id, textContent: column === 'Title' ? 'Title (required)' : column }), input, ...extra);
 }
 

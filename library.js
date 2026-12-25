@@ -14,9 +14,9 @@ export const COLUMNS = [
 export const REMOVED_COLUMNS = [...COLUMNS, 'Removed On'];
 
 export const MAIN_FIELDS = [
-  'Title', 'Author(s)', 'Format', 'Genre', 'Sub-Genre', 'Status',
+  'Title', 'Author(s)', 'Description', 'Genre', 'Sub-Genre', 'Status',
   'Date Added', 'ISBN-13', 'Page Count', 'Copies', 'Publisher',
-  'Publish Date', 'Description', 'Notes',
+  'Publish Date', 'Format', 'Notes',
 ];
 export const LONG_FIELDS = ['Description', 'Notes', 'Review', 'Edition Notes'];
 export const STATUSES = ['To be Read', 'Currently Reading', 'Read'];
