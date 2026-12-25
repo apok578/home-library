@@ -19,6 +19,7 @@ export const MAIN_FIELDS = [
   'Publish Date', 'Notes',
 ];
 export const LONG_FIELDS = ['Description', 'Notes', 'Review', 'Edition Notes'];
+export const STATUSES = ['To be Read', 'Currently Reading', 'Read'];
 export const NUMBER_FIELDS = ['Page Count', 'Copies'];
 export const DATE_FIELDS = ['Date Added', 'Began', 'Completed', 'Review Date'];
 

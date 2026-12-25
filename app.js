@@ -386,6 +386,9 @@ function fieldFor(column, value) {
   let input;
   if (column === 'Format') {
     input = el('select', {}, ...[...new Set(['Physical', 'eBook', value])].filter(Boolean).map((f) => el('option', { textContent: f, value: f })));
+  } else if (column === 'Status') {
+    // Any other value already in the sheet stays listed, so opening a book never changes it.
+    input = el('select', {}, ...[...new Set(['', ...L.STATUSES, value])].map((s) => el('option', { textContent: s || 'Not set', value: s })));
   } else if (L.LONG_FIELDS.includes(column)) input = el('textarea');
   else if (L.DATE_FIELDS.includes(column) && (!value || /^\d{4}-\d{2}-\d{2}$/.test(value))) input = el('input', { type: 'date' });
   else input = el('input', { type: 'text', autocomplete: 'off', inputMode: L.NUMBER_FIELDS.includes(column) ? 'numeric' : 'text' });
