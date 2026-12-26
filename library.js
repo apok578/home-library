@@ -10,6 +10,7 @@ export const COLUMNS = [
   'Group', 'Collection', 'Status', 'Rating', 'Review', 'Review Date', 'Began', 'Completed',
   'First Name', 'Last Name', 'Photo File', 'Source URL', 'Source Tab', 'Libib ID', 'Item Type',
   'Number of Discs', 'Number of Players', 'Age Group', 'Ensemble', 'Aspect Ratio', 'ESRB',
+  'Narrator(s)', 'Length', 'Audiobook Service', 'Series',
 ];
 export const REMOVED_COLUMNS = [...COLUMNS, 'Removed On'];
 
@@ -136,7 +137,7 @@ export function sortBooks(books, key, dir) {
 
 /* Searching */
 
-const SEARCH_FIELDS = ['Title', 'Author(s)', 'Genre', 'Sub-Genre', 'Publisher', 'Tags', 'Group', 'Collection'];
+const SEARCH_FIELDS = ['Title', 'Author(s)', 'Genre', 'Sub-Genre', 'Publisher', 'Tags', 'Group', 'Collection', 'Narrator(s)', 'Series'];
 const WORD_FIELDS = [...SEARCH_FIELDS, ...LONG_FIELDS]; // the rest hold codes, prices, dates and links
 /** Rank of a book found only through its description, notes or review. */
 export const IN_TEXT = 5;

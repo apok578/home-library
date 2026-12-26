@@ -547,7 +547,7 @@ function fieldFor(column, value) {
   const id = `f-${L.COLUMNS.indexOf(column)}`;
   let input;
   if (column === 'Format') {
-    input = el('select', {}, ...[...new Set(['Physical', 'eBook', value])].filter(Boolean).map((f) => el('option', { textContent: f, value: f })));
+    input = el('select', {}, ...[...new Set(['Physical', 'eBook', 'Audiobook', value])].filter(Boolean).map((f) => el('option', { textContent: f, value: f })));
   } else if (column === 'Status') {
     // Any other value already in the sheet stays listed, so opening a book never changes it.
     input = el('select', {}, ...[...new Set([...(editing.required.includes(column) ? [] : ['']), ...L.STATUSES, value])].map((s) => el('option', { textContent: s || 'Not set', value: s })));
