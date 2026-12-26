@@ -577,8 +577,8 @@ function openEditor(book, found = {}, note = '') {
   const original = book ? { ...L.blankBook(), ...book }
     : { ...L.blankBook(), 'Book ID': L.newId(), Format: 'Physical', Copies: '1', Status: 'To be Read', 'Date Added': L.today(), 'Source Tab': 'Added in app', ...found };
   const cover = state.covers[original['Book ID']] || '';
-  // Only a book typed in by hand needs all of these. Books already in the sheet, and details from a scan (which come with a note), may lack some.
-  const required = book || note ? ['Title'] : ['Title', 'Author(s)', 'Status'];
+  // New books need all of these, typed in or scanned. Books already in the sheet may lack some.
+  const required = book ? ['Title'] : ['Title', 'Author(s)', 'Status'];
   editing = { original, isNew: !book, required, cover, coverBefore: cover };
   showCover();
   $('editor-title').textContent = !state.canEdit ? 'Book details' : book ? 'Edit book' : 'Add book';
