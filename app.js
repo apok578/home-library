@@ -477,7 +477,7 @@ function wrap(column, input, ...extra) {
 /** Open a book, or a new one. A scanned book starts with the fields found for it. */
 function openEditor(book, found = {}, note = '') {
   const original = book ? { ...L.blankBook(), ...book }
-    : { ...L.blankBook(), 'Book ID': L.newId(), Format: 'Physical', Copies: '1', 'Date Added': L.today(), 'Source Tab': 'Added in app', ...found };
+    : { ...L.blankBook(), 'Book ID': L.newId(), Format: 'Physical', Copies: '1', Status: 'To be Read', 'Date Added': L.today(), 'Source Tab': 'Added in app', ...found };
   editing = { original, isNew: !book };
   $('editor-title').textContent = !state.canEdit ? 'Book details' : book ? 'Edit book' : 'Add book';
   $('save').textContent = book ? 'Save changes' : 'Add book';
