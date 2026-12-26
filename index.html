@@ -62,6 +62,7 @@
       </div>
       <button id="add" class="primary" type="button">Add book</button>
     </div>
+    <div id="letters" role="group" aria-label="Author's last name starts with" hidden></div>
     <div class="under">
       <div class="filters" role="group" aria-label="Show">
         <button type="button" data-filter="all">All</button>
@@ -88,13 +89,16 @@
       </div>
     </div>
     <div id="chosen" role="group" aria-label="Filters in use" hidden></div>
-    <p id="count" role="status"></p>
+    <div class="found">
+      <p id="count" role="status" tabindex="-1"></p>
+      <nav class="pager" aria-label="Pages" hidden></nav>
+    </div>
     <div id="shelf">
       <div id="heads" class="row" aria-hidden="true"></div>
       <ul id="list"></ul>
     </div>
     <p id="empty" hidden></p>
-    <button id="more" type="button" hidden>Show more</button>
+    <nav id="pager-below" class="pager" aria-label="Pages, below the list" hidden></nav>
     <button id="deeper" type="button" hidden></button>
   </section>
 </main>

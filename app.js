@@ -5,14 +5,14 @@ import * as store from './store.js';
 import * as scan from './scan.js';
 
 const $ = (id) => document.getElementById(id);
-const PAGE = 100;
+const PAGE_SIZES = [20, 50, 100];
 const isLocal = ['localhost', '127.0.0.1'].includes(location.hostname);
 const demo = isLocal && new URLSearchParams(location.search).has('demo');
 
 const state = {
   books: [], removed: [], fields: [], colors: {}, distinct: {}, canEdit: true, duplicates: new Set(),
   view: 'library', filter: 'all', labels: {}, column: '', query: '', sort: 'title', dir: 1, best: true, deep: false,
-  shown: PAGE, results: [], busy: false,
+  letter: '', page: 1, perPage: PAGE_SIZES.find((n) => String(n) === localStorage.getItem('perPage')) || 100, showing: '', results: [], busy: false,
 };
 
 /* ---------- Small helpers ---------- */
@@ -182,6 +182,9 @@ function render() {
   const inText = ranks ? [...ranks.values()].filter((r) => r === L.IN_TEXT).length : 0;
   if (ranks) books = books.filter((b) => ranks.has(b) && (state.deep || ranks.get(b) !== L.IN_TEXT));
   const best = Boolean(ranks) && state.best && !pairs;
+  if (state.column !== 'Author(s)') state.letter = '';
+  showLetters(books);
+  if (state.letter) books = books.filter((b) => L.authorLetter(b) === state.letter);
   showChosen(labels);
   showStatuses();
   showReading();
@@ -191,7 +194,7 @@ function render() {
   } else state.results = L.sortBooks(books, state.sort, state.dir);
   if (best) state.results.sort((a, b) => ranks.get(a) - ranks.get(b)); // equal matches keep the chosen order
 
-  $('count').textContent = state.query || labelled
+  $('count').textContent = state.query || labelled || state.letter
     ? `${books.length.toLocaleString()} of ${total.toLocaleString()} books match`
     : `${total.toLocaleString()} ${total === 1 ? 'book' : 'books'}`;
   document.querySelectorAll('[data-filter]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.filter === (markedView ? 'duplicates' : state.filter)));
@@ -205,16 +208,20 @@ function render() {
   $('direction').disabled = pairs || best;
 
   $('empty').hidden = books.length > 0;
-  $('empty').textContent = labelled ? 'No books match all of these. Try removing a filter above.'
+  $('empty').textContent = state.letter ? `No books match with a last name under ${state.letter}. Try another letter, or All.`
+    : labelled ? 'No books match all of these. Try removing a filter above.'
     : state.query ? state.column ? 'No books match. Try another word, or search all main fields.'
       : inText ? 'No books match by title, author, genre or other main fields.' : 'No books match. Try another word.'
     : removedView ? 'Books you remove will appear here.'
     : state.filter === 'duplicates' ? 'No possible duplicates.' : 'No books here yet.';
-  state.shown = PAGE;
+  // A different list starts at page 1. The same one, after a save or refresh, keeps the reader's page.
+  const { view, filter, column, query, sort, dir, letter } = state;
+  const showing = JSON.stringify([view, filter, labels, column, query, sort, dir, best, letter]);
+  if (showing !== state.showing) state.page = 1;
+  state.showing = showing;
   $('shelf').hidden = !books.length;
   layOut();
-  $('list').replaceChildren(...state.results.slice(0, PAGE).map(rowFor));
-  $('more').hidden = state.results.length <= PAGE;
+  showPage();
   $('deeper').hidden = !inText;
   $('deeper').textContent = state.deep ? 'Hide matches from descriptions and notes'
     : `Show ${inText.toLocaleString()} ${books.length ? 'more ' : ''}from descriptions and notes`;
@@ -283,10 +290,82 @@ function contents(book, column) {
   return L.authorParts(value).map((p) => (p.isName ? label(column, p.text) : p.text));
 }
 
-function showMore() {
-  $('list').append(...state.results.slice(state.shown, state.shown + PAGE).map(rowFor));
-  state.shown += PAGE;
-  $('more').hidden = state.shown >= state.results.length;
+/* Pages */
+
+const pageCount = () => Math.max(1, Math.ceil(state.results.length / state.perPage));
+
+function showPage() {
+  const pages = pageCount();
+  state.page = Math.min(Math.max(1, state.page), pages);
+  const start = (state.page - 1) * state.perPage;
+  $('list').replaceChildren(...state.results.slice(start, start + state.perPage).map(rowFor));
+  for (const pager of document.querySelectorAll('.pager')) {
+    pager.hidden = state.results.length <= PAGE_SIZES[0];
+    const part = (name) => pager.querySelector(`[data-part=${name}]`);
+    part('previous').disabled = state.page === 1;
+    part('next').disabled = state.page === pages;
+    part('page').value = state.page;
+    part('page').max = pages;
+    part('pages').textContent = `of ${pages.toLocaleString()}`;
+    part('size').value = state.perPage;
+  }
+}
+
+/** Go to a page. From below the list, go back to its top as well. */
+function goTo(page, fromBelow) {
+  state.page = page;
+  showPage();
+  if (!fromBelow) return;
+  $('count').scrollIntoView({ block: 'start' });
+  $('count').focus({ preventScroll: true });
+}
+
+for (const pager of document.querySelectorAll('.pager')) {
+  const below = pager.id === 'pager-below';
+  const button = (part, textContent, step) => {
+    const b = el('button', { type: 'button', textContent, onclick: () => goTo(state.page + step, below) });
+    b.dataset.part = part;
+    return b;
+  };
+  const page = el('input', { type: 'number', min: 1, step: 1, inputMode: 'numeric', autocomplete: 'off' });
+  page.dataset.part = 'page';
+  page.onfocus = () => page.select();
+  page.onchange = () => {
+    const wanted = Math.round(Number(page.value));
+    if (page.value.trim() && wanted !== state.page) goTo(wanted, below); else page.value = state.page;
+  };
+  const pages = el('span');
+  pages.dataset.part = 'pages';
+  const size = el('select', {}, ...PAGE_SIZES.map((n) => el('option', { value: n, textContent: n })));
+  size.dataset.part = 'size';
+  size.onchange = () => {
+    const first = (state.page - 1) * state.perPage; // stay near the same book
+    state.perPage = Number(size.value);
+    localStorage.setItem('perPage', state.perPage);
+    goTo(Math.floor(first / state.perPage) + 1, below);
+  };
+  pager.append(el('div', {}, button('previous', 'Previous', -1), el('label', {}, 'Page ', page), pages, button('next', 'Next', 1)),
+    el('label', {}, 'Books per page ', size));
+}
+
+/* Authors by the first letter of their last name, while searching the author column */
+
+$('letters').append(...['', ...L.LETTER_CHOICES].map((letter) => {
+  const button = el('button', { type: 'button', textContent: letter || 'All', onclick: () => { state.letter = letter; render(); } });
+  button.dataset.letter = letter;
+  if (letter === '#') { button.title = 'Other, or no author'; button.setAttribute('aria-label', 'Other, or no author'); }
+  return button;
+}));
+
+function showLetters(books) {
+  $('letters').hidden = state.column !== 'Author(s)';
+  if ($('letters').hidden) return;
+  const used = new Set(books.map(L.authorLetter));
+  for (const button of $('letters').querySelectorAll('button')) {
+    const { letter } = button.dataset;
+    button.setAttribute('aria-pressed', letter === state.letter);
+    button.disabled = Boolean(letter) && letter !== state.letter && !used.has(letter);
+  }
 }
 
 /* What each row shows */
@@ -538,13 +617,11 @@ $('remove').onclick = async () => {
 /* Books that share an ISBN but aren't duplicates */
 
 async function markDistinct(button, books, undo = false, onError) {
-  const { shown } = state;
   const top = window.scrollY;
   const marks = Object.fromEntries(books.map((b) => [b['Book ID'], undo ? null : L.duplicateKey(b)]));
   const what = books.length === 1 ? `“${books[0].Title}”` : plural(books.length);
   const ok = await change(button, () => S.saveDistinct(marks), undo ? `${what} can be listed as a duplicate again.` : `Marked ${what} as not a duplicate.`, onError);
-  while (state.shown < shown && !$('more').hidden) showMore(); // keep the reader's place
-  window.scrollTo(0, top);
+  window.scrollTo(0, top); // keep the reader's place
   return ok;
 }
 $('show-marked').onclick = () => { state.filter = state.filter === 'marked' ? 'duplicates' : 'marked'; render(); };
@@ -790,14 +867,11 @@ document.addEventListener('visibilitychange', () => {
   if ($('finder').hidden || !$('scan').open) return;
   if (document.hidden) scan.stopCamera($('camera')); else openScan();
 });
-$('more').onclick = showMore;
 $('deeper').onclick = () => {
-  const { shown } = state;
   const top = window.scrollY;
   state.deep = !state.deep;
   render();
-  while (state.shown < shown && !$('more').hidden) showMore(); // keep the reader's place
-  window.scrollTo(0, top);
+  window.scrollTo(0, top); // keep the reader's place
 };
 $('show-removed').onclick = () => { $('menu').hidePopover(); state.view = 'removed'; render(); };
 $('back').onclick = () => { state.view = 'library'; render(); };

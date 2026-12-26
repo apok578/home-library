@@ -97,10 +97,12 @@ export function parsePrice(text) {
 
 export const fold = (s) => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
+const isSuffix = (w) => /^(jr|sr|ii|iii|iv|phd|md)\.?$/i.test(w);
 export function lastName(book) {
-  if (book['Last Name']) return book['Last Name'];
+  const given = String(book['Last Name'] || '').trim();
+  if (given && !/[()]/.test(given) && !isSuffix(given)) return given; // some imported ones hold "(Editor)" or "Jr."
   const first = String(book['Author(s)'] || '').replace(/\(.*?\)/g, '').split(/,|;| and | & /)[0].trim();
-  const words = first.split(/\s+/).filter((w) => !/^(jr|sr|ii|iii|iv|phd|md)\.?$/i.test(w));
+  const words = first.split(/\s+/).filter((w) => !isSuffix(w));
   return words[words.length - 1] || '';
 }
 
@@ -158,6 +160,13 @@ function bookWords(book, column) {
   const words = remembered.get(book);
   words[column] ??= wordsIn(book[column] || '');
   return words[column];
+}
+
+export const LETTER_CHOICES = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'];
+/** First letter of the first author's last name; '#' when it isn't A to Z or there's no author. */
+export function authorLetter(book) {
+  const first = tidy(lastName(book)).charAt(0).toUpperCase();
+  return /^[A-Z]$/.test(first) ? first : '#';
 }
 
 // Chinese and Japanese have no spaces between words, so those match anywhere.
