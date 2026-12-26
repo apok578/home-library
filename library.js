@@ -132,18 +132,77 @@ export function sortBooks(books, key, dir) {
     .map((x) => x.b);
 }
 
-/** Every word must appear in the chosen column ('' means any column). */
-export function searchBooks(books, column, query) {
-  const words = fold(query).split(/\s+/).filter(Boolean);
-  if (!words.length) return books;
-  const isbnLike = /^[\d\s-]{6,}x?$/i.test(query.trim());
-  const compact = fold(query).replace(/[\s-]/g, '');
-  const columns = column ? [column] : COLUMNS.filter((c) => c !== 'Book ID');
-  return books.filter((b) => {
-    if (isbnLike && columns.some((c) => c.startsWith('ISBN') && fold(b[c]).replace(/[\s-]/g, '').includes(compact))) return true;
-    const text = fold(columns.map((c) => b[c] || '').join('\n'));
-    return words.every((w) => text.includes(w));
-  });
+/* Searching */
+
+const SEARCH_FIELDS = ['Title', 'Author(s)', 'Genre', 'Sub-Genre', 'Publisher', 'Tags', 'Group', 'Collection'];
+const WORD_FIELDS = [...SEARCH_FIELDS, ...LONG_FIELDS]; // the rest hold codes, prices, dates and links
+/** Rank of a book found only through its description, notes or review. */
+export const IN_TEXT = 5;
+
+const LETTERS = { ø: 'o', æ: 'ae', œ: 'oe', ł: 'l', ß: 'ss', đ: 'd', ð: 'd', þ: 'th' };
+const spaced = (s) => s.replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const simple = (s) => fold(s).replace(/[øæœłßđðþ]/g, (c) => LETTERS[c]).replace(/&/g, ' and ');
+/** Lower-case words with single spaces: "Handmaid's" becomes "handmaids". */
+const tidy = (s) => spaced(simple(s).replace(/['’‘ʼ`]/g, ''));
+const noArticle = (s) => s.replace(/^(the|a|an) (?=.)/, '');
+
+/** All the words in a field, with a space around each. Adds "brien" for "O'Brien" and "rf" for "R. F.". */
+function wordsIn(value) {
+  const text = ` ${tidy(value)} `;
+  const initials = (text.match(/(?<= )\p{L}(?: \p{L})+(?= )/gu) || []).map((s) => s.replace(/ /g, ''));
+  return `${text}${[/['’‘ʼ`]/.test(value) ? spaced(simple(value)) : '', ...initials].join(' ')} `;
+}
+const remembered = new WeakMap(); // each book's words, so typing stays quick
+function bookWords(book, column) {
+  if (!remembered.has(book)) remembered.set(book, {});
+  const words = remembered.get(book);
+  words[column] ??= wordsIn(book[column] || '');
+  return words[column];
+}
+
+// Chinese and Japanese have no spaces between words, so those match anywhere.
+const startsWord = (text, word) => text.includes(/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u.test(word) ? word : ` ${word}`);
+
+/**
+ * The books that match, each with a rank. Every word must start a word in the book.
+ * 0 exact title or ISBN, 1 title or author starts with it, 2 whole words in title or author,
+ * 3 starts of words there, 4 other main fields, IN_TEXT only with descriptions and notes.
+ * A chosen column is searched on its own. `column` '' means the main fields.
+ */
+export function rankBooks(books, column, query) {
+  const ranks = new Map();
+  const phrase = tidy(query);
+  const words = phrase.split(' ').filter(Boolean);
+  const digits = fold(query).replace(/[\s-]/g, '');
+  const isbnLike = /^\d{6,}x?$/.test(digits);
+  const hasIsbn = (b, columns) => isbnLike && columns.some((c) => fold(b[c]).replace(/[\s-]/g, '').includes(digits));
+
+  if (!words.length || (column && !WORD_FIELDS.includes(column))) {
+    const parts = fold(query).split(/\s+/).filter(Boolean);
+    for (const b of books) {
+      const text = fold((column ? [column] : SEARCH_FIELDS).map((c) => b[c] || '').join('\n'));
+      if (parts.every((w) => text.includes(w)) || (column.startsWith('ISBN') && hasIsbn(b, [column]))) ranks.set(b, 4);
+    }
+    return ranks;
+  }
+
+  const front = column ? [column] : ['Title', 'Author(s)'];
+  const found = (b, columns) => { const text = columns.map((c) => bookWords(b, c)).join(''); return words.every((w) => startsWord(text, w)); };
+  const wanted = noArticle(phrase);
+  for (const b of books) {
+    if (!column && hasIsbn(b, ['ISBN', 'ISBN-13', 'ISBN-10'])) ranks.set(b, 0);
+    else if (found(b, front)) {
+      const titles = [b.Title, String(b.Title || '').split(/[:(]/)[0]].map((t) => noArticle(tidy(t)));
+      if (front.includes('Title') && titles.includes(wanted)) ranks.set(b, 0);
+      else if (front.some((c) => `${noArticle(tidy(b[c]))} `.startsWith(`${wanted} `))) ranks.set(b, 1);
+      else {
+        const text = front.map((c) => bookWords(b, c)).join('');
+        ranks.set(b, words.every((w) => text.includes(` ${w} `)) ? 2 : 3);
+      }
+    } else if (!column && found(b, SEARCH_FIELDS)) ranks.set(b, 4);
+    else if (!column && found(b, WORD_FIELDS)) ranks.set(b, IN_TEXT);
+  }
+  return ranks;
 }
 
 /* Labels that filter the list when clicked */

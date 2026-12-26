@@ -11,7 +11,7 @@ const demo = isLocal && new URLSearchParams(location.search).has('demo');
 
 const state = {
   books: [], removed: [], fields: [], colors: {}, distinct: {}, canEdit: true, duplicates: new Set(),
-  view: 'library', filter: 'all', labels: {}, column: '', query: '', sort: 'title', dir: 1,
+  view: 'library', filter: 'all', labels: {}, column: '', query: '', sort: 'title', dir: 1, best: true, deep: false,
   shown: PAGE, results: [], busy: false,
 };
 
@@ -139,7 +139,7 @@ function synced(at) {
 function listFields() {
   state.fields = L.usedFields(state.books);
   if (!state.fields.includes(state.column)) state.column = '';
-  $('column').replaceChildren(el('option', { value: '', textContent: 'All columns' }),
+  $('column').replaceChildren(el('option', { value: '', textContent: 'All main fields' }),
     ...state.fields.map((c) => el('option', { value: c, textContent: c })));
   $('column').value = state.column;
   $('query').placeholder = state.column ? `Search ${state.column}` : 'Search books';
@@ -174,30 +174,40 @@ function render() {
   else if (!removedView && markedView) books = marked;
   else if (!removedView && state.filter !== 'all') books = books.filter((b) => b.Format === state.filter);
   const total = books.length;
-  books = L.searchBooks(books, state.column, state.query);
   const labels = removedView ? {} : state.labels;
   books = L.withLabels(books, labels);
   const labelled = Object.keys(labels).length > 0;
+  const pairs = !removedView && state.filter === 'duplicates';
+  const ranks = state.query ? L.rankBooks(books, state.column, state.query) : null;
+  const inText = ranks ? [...ranks.values()].filter((r) => r === L.IN_TEXT).length : 0;
+  if (ranks) books = books.filter((b) => ranks.has(b) && (state.deep || ranks.get(b) !== L.IN_TEXT));
+  const best = Boolean(ranks) && state.best && !pairs;
   showChosen(labels);
   showStatuses();
   showReading();
-  if (!removedView && state.filter === 'duplicates') {
+  if (pairs) {
     // Keep each pair side by side.
     state.results = [...books].sort((a, b) => a['ISBN-13'].localeCompare(b['ISBN-13']));
   } else state.results = L.sortBooks(books, state.sort, state.dir);
+  if (best) state.results.sort((a, b) => ranks.get(a) - ranks.get(b)); // equal matches keep the chosen order
 
   $('count').textContent = state.query || labelled
     ? `${books.length.toLocaleString()} of ${total.toLocaleString()} books match`
     : `${total.toLocaleString()} ${total === 1 ? 'book' : 'books'}`;
   document.querySelectorAll('[data-filter]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.filter === (markedView ? 'duplicates' : state.filter)));
-  $('sort').value = state.sort;
+  // "Best match" is offered only during a search.
+  const offered = $('sort').querySelector('[value=best]');
+  if (ranks && !pairs) { if (!offered) $('sort').prepend(el('option', { value: 'best', textContent: 'Best match' })); } else offered?.remove();
+  $('sort').value = best ? 'best' : state.sort;
   const kind = { cover: ['Low to high', 'High to low'], market: ['Low to high', 'High to low'], added: ['Oldest first', 'Newest first'] }[state.sort] || ['A to Z', 'Z to A'];
-  $('direction').textContent = state.dir === 1 ? kind[0] : kind[1];
-  $('sort').disabled = $('direction').disabled = !removedView && state.filter === 'duplicates';
+  $('direction').textContent = best ? 'Best first' : state.dir === 1 ? kind[0] : kind[1];
+  $('sort').disabled = pairs;
+  $('direction').disabled = pairs || best;
 
   $('empty').hidden = books.length > 0;
   $('empty').textContent = labelled ? 'No books match all of these. Try removing a filter above.'
-    : state.query ? 'No books match. Try another word, or search all columns.'
+    : state.query ? state.column ? 'No books match. Try another word, or search all main fields.'
+      : inText ? 'No books match by title, author, genre or other main fields.' : 'No books match. Try another word.'
     : removedView ? 'Books you remove will appear here.'
     : state.filter === 'duplicates' ? 'No possible duplicates.' : 'No books here yet.';
   state.shown = PAGE;
@@ -205,6 +215,9 @@ function render() {
   layOut();
   $('list').replaceChildren(...state.results.slice(0, PAGE).map(rowFor));
   $('more').hidden = state.results.length <= PAGE;
+  $('deeper').hidden = !inText;
+  $('deeper').textContent = state.deep ? 'Hide matches from descriptions and notes'
+    : `Show ${inText.toLocaleString()} ${books.length ? 'more ' : ''}from descriptions and notes`;
 }
 
 /** The books being read now, above everything else. */
@@ -664,14 +677,26 @@ $('sort').append(...Object.entries(L.SORTS).map(([value, s]) => el('option', { v
 let typing;
 $('query').oninput = (e) => {
   clearTimeout(typing);
-  typing = setTimeout(() => { state.query = e.target.value.trim(); render(); }, 150);
+  typing = setTimeout(() => {
+    const query = e.target.value.trim();
+    if (query === state.query) return;
+    if (!state.query) state.best = true; // each new search starts with the best matches
+    state.query = query;
+    state.deep = false;
+    render();
+  }, 150);
 };
 $('column').onchange = (e) => {
   state.column = e.target.value;
+  state.deep = false;
   $('query').placeholder = state.column ? `Search ${state.column}` : 'Search books';
   render();
 };
-$('sort').onchange = (e) => { state.sort = e.target.value; state.dir = L.SORTS[state.sort].dir; render(); };
+$('sort').onchange = (e) => {
+  state.best = e.target.value === 'best';
+  if (!state.best) { state.sort = e.target.value; state.dir = L.SORTS[state.sort].dir; }
+  render();
+};
 $('direction').onclick = () => { state.dir *= -1; render(); };
 document.querySelectorAll('[data-filter]').forEach((b) => { b.onclick = () => { state.filter = b.dataset.filter; render(); }; });
 /* Adding: by hand, or from the barcode */
@@ -766,6 +791,14 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) scan.stopCamera($('camera')); else openScan();
 });
 $('more').onclick = showMore;
+$('deeper').onclick = () => {
+  const { shown } = state;
+  const top = window.scrollY;
+  state.deep = !state.deep;
+  render();
+  while (state.shown < shown && !$('more').hidden) showMore(); // keep the reader's place
+  window.scrollTo(0, top);
+};
 $('show-removed').onclick = () => { $('menu').hidePopover(); state.view = 'removed'; render(); };
 $('back').onclick = () => { state.view = 'library'; render(); };
 $('refresh').onclick = async () => {
