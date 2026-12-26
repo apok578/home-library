@@ -179,6 +179,8 @@ function render() {
   books = L.withLabels(books, labels);
   const labelled = Object.keys(labels).length > 0;
   showChosen(labels);
+  showStatuses();
+  showReading();
   if (!removedView && state.filter === 'duplicates') {
     // Keep each pair side by side.
     state.results = [...books].sort((a, b) => a['ISBN-13'].localeCompare(b['ISBN-13']));
@@ -205,7 +207,33 @@ function render() {
   $('more').hidden = state.results.length <= PAGE;
 }
 
-/* Clicking an author, genre or sub-genre narrows the list to it */
+/** The books being read now, above everything else. */
+function showReading() {
+  const books = L.currentlyReading(state.books);
+  $('reading').hidden = state.view === 'removed' || (!books.length && !state.canEdit);
+  $('reading-none').hidden = books.length > 0;
+  $('reading-list').hidden = !books.length;
+  $('reading-list').replaceChildren(...books.map((book) => el('li', {}, el('button', { type: 'button', onclick: () => openEditor(book) },
+    spineFor(book), el('span', {}, el('b', { textContent: book.Title || 'Untitled' }), el('small', { textContent: book['Author(s)'] || 'Unknown author' }))))));
+}
+
+const ANY = 'any'; // option values are prefixed, so no status in the sheet can clash with it
+function showStatuses() {
+  const chosen = state.labels.Status;
+  const options = L.statusCounts(state.books).filter((s) => s.count || L.STATUSES.includes(s.status) || s.status === chosen);
+  $('status').replaceChildren(el('option', { value: ANY, textContent: 'Any status' }),
+    ...options.map(({ status, count }) => el('option', { value: `=${status}`, textContent: `${status || 'Not set'} (${count.toLocaleString()})` })));
+  const current = options.find((s) => chosen !== undefined && L.fold(s.status).trim() === L.fold(chosen).trim());
+  $('status').value = current ? `=${current.status}` : ANY;
+  $('status').classList.toggle('on', chosen !== undefined);
+}
+$('status').onchange = (e) => {
+  const { Status: _, ...rest } = state.labels;
+  state.labels = e.target.value === ANY ? rest : { ...rest, Status: e.target.value.slice(1) };
+  render();
+};
+
+/* Clicking an author, genre, sub-genre or status narrows the list to it */
 
 function filterBy(column, value) {
   state.labels = { ...state.labels, [column]: value };
@@ -215,7 +243,8 @@ function filterBy(column, value) {
 
 function showChosen(labels) {
   const names = { 'Author(s)': 'Author' };
-  const chips = Object.entries(labels).map(([column, value]) => {
+  const chips = Object.entries(labels).map(([column, chosen]) => {
+    const value = chosen || 'Not set';
     const chip = el('button', { type: 'button', className: 'chip' }, el('span', { textContent: `${names[column] || column}: ` }), el('b', { textContent: value }), ' ×');
     chip.dataset.label = column;
     chip.setAttribute('aria-label', `Remove filter ${names[column] || column}: ${value}`);
@@ -271,14 +300,18 @@ function layOut() {
   $('heads').replaceChildren(el('span'), ...['Title', ...columns].map((c) => el('span', { textContent: c })));
 }
 
-function rowFor(book) {
-  // The spine is as thick as the book: page count sets its width, genre its color.
+/** A spine as thick as the book: page count sets its width, genre its color. */
+function spineFor(book) {
   const pages = Number(String(book['Page Count']).replace(/\D/g, '')) || 0;
   const spine = el('span', { className: 'spine' });
   spine.style.width = `${Math.min(24, Math.max(6, pages / 32))}px`;
   spine.style.setProperty('--spine', genreColor(book.Genre));
   spine.setAttribute('aria-hidden', 'true');
+  return spine;
+}
 
+function rowFor(book) {
+  const spine = spineFor(book);
   const columns = shownColumns();
   const removed = state.view === 'removed';
   const title = el('b', { textContent: book.Title || 'Untitled' });

@@ -148,7 +148,21 @@ export function searchBooks(books, column, query) {
 
 /* Labels that filter the list when clicked */
 
-export const LABEL_FIELDS = ['Author(s)', 'Genre', 'Sub-Genre'];
+export const LABEL_FIELDS = ['Author(s)', 'Genre', 'Sub-Genre', 'Status'];
+
+const sameText = (a, b) => fold(a).trim() === fold(b).trim();
+export const currentlyReading = (books) => sortBooks(books.filter((b) => sameText(b.Status, 'Currently Reading')), 'title', 1);
+
+/** Statuses to filter by, with how many books have each: the standard ones, any others in the sheet, then '' for not set. */
+export function statusCounts(books) {
+  const counts = new Map([...STATUSES, ''].map((s) => [fold(s), { status: s, count: 0 }]));
+  for (const { Status = '' } of books) {
+    const key = fold(Status).trim();
+    if (!counts.has(key)) counts.set(key, { status: Status.trim(), count: 0 });
+    counts.get(key).count++;
+  }
+  return [...counts.values()].sort((a, b) => !a.status - !b.status);
+}
 
 /** "R. F. Kuang" and "R F Kuang" are the same person; accents and capitals don't matter either. */
 const nameKey = (s) => fold(s).replace(/[.\s]+/g, ' ').trim();
@@ -166,7 +180,7 @@ export function authorParts(text) {
 /** Books carrying every chosen label, e.g. { 'Author(s)': 'Plato', Genre: 'Philosophy' }. */
 export function withLabels(books, labels) {
   return Object.entries(labels).reduce((left, [column, value]) => {
-    if (column !== 'Author(s)') return left.filter((b) => fold(b[column]).trim() === fold(value).trim());
+    if (column !== 'Author(s)') return left.filter((b) => sameText(b[column], value));
     const key = nameKey(value);
     return left.filter((b) => authorParts(b[column]).some((p) => p.isName && nameKey(p.text) === key));
   }, books);

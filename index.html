@@ -43,6 +43,11 @@
   <section id="start" class="panel" hidden></section>
 
   <section id="library" hidden>
+    <section id="reading" aria-labelledby="reading-title" hidden>
+      <h2 id="reading-title">Currently Reading</h2>
+      <p id="reading-none">No books yet. Open a book and set its Status to Currently Reading.</p>
+      <ul id="reading-list"></ul>
+    </section>
     <div class="tools">
       <div class="search">
         <label class="sr" for="column">Search in column</label>
@@ -63,6 +68,8 @@
         <button type="button" data-filter="Physical">Physical</button>
         <button type="button" data-filter="eBook">eBooks</button>
         <button type="button" data-filter="duplicates">Possible duplicates</button>
+        <label class="sr" for="status">Filter by status</label>
+        <select id="status"></select>
       </div>
       <div class="views">
         <button id="open-columns" type="button">Show/Hide Fields</button>
