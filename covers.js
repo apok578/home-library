@@ -48,7 +48,8 @@ export async function byIsbn(books) {
   return found;
 }
 
-const mainTitle = (title) => tidy(String(title || '').split(/[:(]/)[0]).replace(/^(the|a|an) (?=.)/, '');
+/** A title without its subtitle, punctuation or first article, for comparing. */
+export const mainTitle = (title) => tidy(String(title || '').split(/[:(]/)[0]).replace(/^(the|a|an) (?=.)/, '');
 const titleQuery = (book) => {
   const title = mainTitle(book.Title);
   const author = tidy(lastName(book));

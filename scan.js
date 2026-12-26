@@ -18,7 +18,7 @@ export function toIsbn13(text) {
   const start = `978${d.slice(0, 9)}`;
   return start + check13(start);
 }
-const toIsbn10 = (isbn) => (isbn.startsWith('978') ? isbn.slice(3, 12) + check10(isbn.slice(3, 12)) : '');
+export const toIsbn10 = (isbn) => (isbn.startsWith('978') ? isbn.slice(3, 12) + check10(isbn.slice(3, 12)) : '');
 
 /** Books already in the library with this ISBN, in any of the three ISBN fields. */
 export function booksWithIsbn(books, isbn) {

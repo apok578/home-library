@@ -4,6 +4,7 @@ import * as S from './sheets.js';
 import * as store from './store.js';
 import * as scan from './scan.js';
 import * as C from './covers.js';
+import * as Look from './lookup.js';
 
 const $ = (id) => document.getElementById(id);
 const PAGE_SIZES = [20, 50, 100];
@@ -541,7 +542,7 @@ async function change(button, write, done, onError = (e) => toast(e.message)) {
   return written;
 }
 
-let editing = null; // { original, isNew, required, cover, coverBefore }
+let editing = null; // { original, isNew, required, cover, coverBefore, filled, foundCover }
 
 function fieldFor(column, value) {
   const id = `f-${L.COLUMNS.indexOf(column)}`;
@@ -579,7 +580,7 @@ function openEditor(book, found = {}, note = '') {
   const cover = state.covers[original['Book ID']] || '';
   // New books need all of these, typed in or scanned. Books already in the sheet may lack some.
   const required = book ? ['Title'] : ['Title', 'Author(s)', 'Status'];
-  editing = { original, isNew: !book, required, cover, coverBefore: cover };
+  editing = { original, isNew: !book, required, cover, coverBefore: cover, filled: {} };
   showCover();
   $('editor-title').textContent = !state.canEdit ? 'Book details' : book ? 'Edit book' : 'Add book';
   $('save').textContent = book ? 'Save changes' : 'Add book';
@@ -589,6 +590,7 @@ function openEditor(book, found = {}, note = '') {
   $('editor-note').textContent = note;
   $('editor-note').hidden = !note;
   $('main-fields').replaceChildren(...L.MAIN_FIELDS.map((c) => fieldFor(c, original[c])));
+  if (!book && !note) $('main-fields').children[1].after(lookUpRow()); // a scan has already looked it up
   $('more-fields').replaceChildren(...state.fields.filter((c) => !L.MAIN_FIELDS.includes(c)).map((c) => fieldFor(c, original[c])));
   if (!state.canEdit) for (const f of $('form').querySelectorAll('[name]')) { if (f.tagName === 'SELECT') f.disabled = true; else f.readOnly = true; }
   document.querySelector('#form details').open = false;
@@ -622,7 +624,7 @@ $('form').onsubmit = async (event) => {
   for (const c of L.NUMBER_FIELDS) {
     if (c in changes && changes[c] && !/^\d[\d,]*$/.test(changes[c])) { formError(`${c} must be a whole number.`); return; }
   }
-  const { cover } = editing;
+  const { cover, foundCover } = editing;
   const newCover = cover !== editing.coverBefore;
   if (!isNew && !Object.keys(changes).length && !newCover) { $('editor').close(); return; }
   if (isNew && !book.ISBN) book.ISBN = book['ISBN-13'];
@@ -634,7 +636,7 @@ $('form').onsubmit = async (event) => {
    
     isNew ? `Added “${book.Title}”.` : `Saved “${book.Title}”.`, (e) => formError(e.message));
   if (ok) $('editor').close();
-  if (ok && isNew) coverForNew(book);
+  if (ok && isNew) coverForNew(book, foundCover?.title === book.Title ? foundCover.cover : '');
 };
 
 $('remove').onclick = async () => {
@@ -644,6 +646,162 @@ $('remove').onclick = async () => {
   const ok = await change($('remove'), () => S.removeBook(original['Book ID']), `Removed “${original.Title}”.`, (e) => formError(e.message));
   if (ok) $('editor').close();
 };
+
+/* Looking up a new book by title and author. It only fills in the form; nothing saves until Add book. */
+
+let lookTurn = 0; // goes up whenever an answer still on its way should be ignored
+let looking = null; // { form, author, found: [books], book, about, editions, shown }
+
+/** The button under Title and Author, with room for a message. */
+function lookUpRow() {
+  const button = el('button', { id: 'look-up', type: 'button', textContent: 'Look up', onclick: lookUp });
+  const status = el('p', { id: 'look-up-status', textContent: 'Fills in the rest from Open Library.' });
+  status.setAttribute('role', 'status');
+  return el('div', { className: 'field wide look-up' }, button, status);
+}
+
+const typedIn = (column) => document.getElementsByName(column)[0].value.trim();
+
+async function lookUp() {
+  const say = (text) => { $('look-up-status').textContent = text; };
+  const [title, author] = [typedIn('Title'), typedIn('Author(s)')];
+  if (!title) { say('Type a title first.'); document.getElementsByName('Title')[0].focus(); return; }
+  if (!navigator.onLine) { say("You're offline. Looking up a book needs a connection."); return; }
+  const turn = ++lookTurn;
+  const button = $('look-up');
+  button.disabled = true;
+  say('Looking on Open Library…');
+  let found = [];
+  let problem = '';
+  try { found = await Look.findBooks(title, author); } catch { problem = `Couldn't reach Open Library. Try again in a moment${author ? '' : ', or add the author to narrow it'}.`; }
+  button.disabled = false;
+  if (turn !== lookTurn || !$('editor').open) return;
+  if (!found.length) { say(problem || 'Nothing found. Check the spelling, or carry on typing the details yourself.'); return; }
+  say('');
+  looking = { form: editing, author, found };
+  showFoundBooks();
+  $('lookup').showModal();
+}
+
+/** One choice in the list: a cover, a name and a line or two about it. */
+function lookUpChoice(cover, name, lines, onclick) {
+  return el('li', {}, el('button', { type: 'button', onclick },
+    el('span', { className: 'cover' }, ...(cover ? [picture(cover, 'M')] : [])),
+    el('span', {}, el('b', { textContent: name }), ...lines.filter(Boolean).map((t) => el('small', { textContent: t })))));
+}
+
+function showFoundBooks() {
+  lookTurn++;
+  $('lookup-title').textContent = 'Which book is it?';
+  $('lookup-owned').hidden = $('lookup-narrow').hidden = $('lookup-more').hidden = $('lookup-foot').hidden = true;
+  $('lookup-status').textContent = '';
+  $('lookup-list').replaceChildren(...looking.found.map((book) => lookUpChoice(book.cover, book.title, [
+    book.authors.slice(0, 4).join(', '),
+    [book.year && `First published ${book.year}`, book.editions && `${book.editions.toLocaleString()} ${book.editions === 1 ? 'edition' : 'editions'}`].filter(Boolean).join(' · '),
+  ], () => showEditions(book))));
+  document.querySelector('#lookup .body').scrollTop = 0;
+}
+
+function ownedNote(book) {
+  const [copy, ...others] = Look.ownedCopies(state.books, book, looking.author);
+  return copy ? `You already have “${copy.Title}” (${copy.Format || 'no format'})${others.length ? ` and ${others.length} more like it` : ''}.` : '';
+}
+
+async function showEditions(book) {
+  const turn = ++lookTurn;
+  Object.assign(looking, { book, about: Look.describe(book), editions: [], shown: 40 });
+  $('lookup-title').textContent = 'Which edition do you have?';
+  $('lookup-owned').textContent = ownedNote(book);
+  $('lookup-owned').hidden = !$('lookup-owned').textContent;
+  $('lookup-filter').value = '';
+  $('lookup-narrow').hidden = $('lookup-more').hidden = true;
+  $('lookup-foot').hidden = false;
+  $('lookup-list').replaceChildren();
+  $('lookup-status').textContent = `Finding editions of “${book.title}”…`;
+  $('lookup-back').focus();
+  document.querySelector('#lookup .body').scrollTop = 0;
+  try {
+    const { english, editions } = await Look.findEditions(book);
+    if (turn !== lookTurn) return;
+    looking.editions = editions;
+    looking.english = english;
+    $('lookup-narrow').hidden = editions.length < 8;
+    showEditionList();
+  } catch {
+    if (turn === lookTurn) $('lookup-status').textContent = "Couldn't load the editions. Go back and try again, or choose Not sure to fill in the rest.";
+  }
+}
+
+function showEditionList() {
+  const { book, editions, english, shown } = looking;
+  const matches = Look.narrow(editions, $('lookup-filter').value);
+  const kind = english ? 'English ' : '';
+  $('lookup-status').textContent = !editions.length ? 'Open Library lists no editions of this book. Choose Not sure to fill in the rest.'
+    : !matches.length ? 'No editions match. Try fewer words, or choose Not sure.'
+    : `${matches.length.toLocaleString()} ${kind}${matches.length === 1 ? 'edition' : 'editions'}, newest first.${english ? '' : ' None are listed in English.'}`;
+  $('lookup-list').replaceChildren(...matches.slice(0, shown).map((e) => lookUpChoice(e.cover, [e.publisher || 'Unknown publisher', e.year].filter(Boolean).join(', '), [
+    e.title !== book.title && e.title,
+    [e.format, e.name, e.pages && `${e.pages} pages`].filter(Boolean).join(' · '),
+    e.isbn && `ISBN ${e.isbn}`,
+  ], () => useLookUp(e))));
+  $('lookup-more').hidden = matches.length <= shown;
+}
+$('lookup-filter').oninput = () => { looking.shown = 40; showEditionList(); };
+$('lookup-more').onclick = () => {
+  const from = looking.shown;
+  looking.shown += 40;
+  showEditionList();
+  $('lookup-list').children[from]?.querySelector('button').focus();
+};
+$('lookup-back').onclick = () => { showFoundBooks(); $('lookup-list').querySelector('button').focus(); };
+$('lookup-unsure').onclick = () => useLookUp(null);
+
+async function useLookUp(edition) {
+  const turn = ++lookTurn;
+  const { form, book, about } = looking;
+  $('lookup-status').textContent = 'Filling in the details…';
+  const description = edition?.description || await about;
+  if (turn !== lookTurn || form !== editing) return;
+  const { fields, choices } = Look.fieldsFrom(book, edition, description, state.books);
+  const kept = fillForm(fields, edition);
+  form.foundCover = { title: typedIn('Title'), cover: edition?.cover || book.cover };
+  $('editor-note').textContent = ['Details from Open Library. Check them before adding.', ownedNote(book),
+    kept.length ? `Kept what you typed for ${kept.join(', ')}.` : '',
+    choices.length ? `Possible genres: ${choices.join(', ')}.` : ''].filter(Boolean).join(' ');
+  $('editor-note').hidden = false;
+  $('editor-error').hidden = true;
+  closeLookUp();
+  document.querySelector('.body').scrollTop = 0;
+}
+
+/** Fill blanks, and anything an earlier lookup filled. Returns the columns left alone because something else was typed. */
+function fillForm(fields, edition) {
+  const { original, filled } = editing;
+  const input = (c) => $('form').querySelector(`[name="${c}"]`);
+  const now = (c) => (input(c) ? input(c).value.trim() : original[c]);
+  const put = (c, value) => {
+    // Columns without a box in the form are kept with the book, as they are for a scan.
+    if (input(c)) input(c).value = value; else original[c] = value;
+    filled[c] = now(c);
+  };
+  const typed = (c) => now(c) && now(c) !== filled[c];
+  for (const c of ['Title', 'Author(s)']) if (fields[c]) put(c, fields[c]);
+  const format = filled.Format ?? original.Format;
+  if (edition && now('Format') === format) put('Format', Look.isEbook(edition) ? 'eBook' : 'Physical');
+  const ownIsbn = typed('ISBN-13') || typed('ISBN-10') || (original.ISBN && !filled['ISBN-13']);
+  const kept = [];
+  for (const c of Look.FILLS) {
+    const value = fields[c] || '';
+    const leave = Look.ISBN_FIELDS.includes(c) ? ownIsbn : typed(c) || (c === 'Sub-Genre' && now('Genre') !== (fields.Genre || ''));
+    if (!leave) put(c, value);
+    else if (value && now(c) && now(c) !== value) kept.push(c);
+  }
+  return kept;
+}
+
+function closeLookUp() { lookTurn++; $('lookup').close(); }
+$('lookup-close').onclick = closeLookUp;
+$('lookup').addEventListener('cancel', (e) => { e.preventDefault(); closeLookUp(); });
 
 /* A book's cover. Changes are kept with the rest of the form until it's saved. */
 
@@ -707,10 +865,10 @@ $('cover-use').onclick = () => {
 $('cover-address').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('cover-use').click(); } };
 
 /** Look up a new book's cover quietly. If it fails, Find book covers picks it up later. */
-async function coverForNew(book) {
+async function coverForNew(book, known) {
   const id = book['Book ID'];
   try {
-    const cover = (await C.byIsbn([book])).get(id) || (await C.byTitle([book])).get(id);
+    const cover = known || (await C.byIsbn([book])).get(id) || (await C.byTitle([book])).get(id);
     if (!cover) return;
     await S.saveCovers({ [id]: cover });
     await refresh();

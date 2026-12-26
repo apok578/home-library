@@ -160,6 +160,21 @@
   </div>
 </dialog>
 
+<dialog id="lookup" class="sheet" aria-labelledby="lookup-title">
+  <header><h2 id="lookup-title"></h2><button id="lookup-close" class="quiet" type="button">Close</button></header>
+  <div class="body">
+    <p id="lookup-owned" class="note" hidden></p>
+    <div id="lookup-narrow" hidden>
+      <label for="lookup-filter">Narrow by publisher, year, format or ISBN</label>
+      <input id="lookup-filter" type="search" autocomplete="off">
+    </div>
+    <p id="lookup-status" role="status"></p>
+    <ul id="lookup-list"></ul>
+    <button id="lookup-more" type="button" hidden>Show more editions</button>
+  </div>
+  <footer id="lookup-foot" hidden><button id="lookup-back" type="button">Back</button><button id="lookup-unsure" class="primary" type="button">Not sure which edition</button></footer>
+</dialog>
+
 <dialog id="columns" class="sheet" aria-labelledby="columns-title">
   <header><h2 id="columns-title">Fields to show</h2></header>
   <div class="body">

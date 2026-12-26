@@ -212,6 +212,17 @@ dialog header h2 { overflow-wrap: anywhere; }
 .field input, .field select, .field textarea { width: 100%; }
 .field textarea { min-height: 88px; resize: vertical; }
 .field a { color: var(--lamp); font-size: .88rem; }
+.look-up { display: flex; align-items: center; gap: 14px; }
+.look-up button { flex: none; }
+.look-up p { color: var(--soft); font-size: .92rem; }
+#lookup-narrow label { color: var(--soft); font-size: .88rem; }
+#lookup-narrow input { width: 100%; margin-top: 4px; }
+#lookup-status:empty { display: none; }
+#lookup-status:not(:empty) + #lookup-list { margin-top: 12px; }
+#lookup-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+#lookup-list button { display: flex; align-items: center; gap: 14px; width: 100%; padding: 8px 12px; text-align: left; white-space: normal; }
+#lookup-list button > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+#lookup-list small { display: block; color: var(--soft); font-size: .92rem; font-weight: 400; }
 summary { cursor: pointer; padding: 18px 0 14px; font-weight: 600; }
 .error { color: var(--red); font-weight: 600; margin-bottom: 14px; }
 #ask { width: min(420px, calc(100vw - 24px)); }
