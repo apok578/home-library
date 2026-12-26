@@ -541,7 +541,7 @@ async function change(button, write, done, onError = (e) => toast(e.message)) {
   return written;
 }
 
-let editing = null; // { original, isNew, cover, coverBefore }
+let editing = null; // { original, isNew, required, cover, coverBefore }
 
 function fieldFor(column, value) {
   const id = `f-${L.COLUMNS.indexOf(column)}`;
@@ -550,11 +550,11 @@ function fieldFor(column, value) {
     input = el('select', {}, ...[...new Set(['Physical', 'eBook', value])].filter(Boolean).map((f) => el('option', { textContent: f, value: f })));
   } else if (column === 'Status') {
     // Any other value already in the sheet stays listed, so opening a book never changes it.
-    input = el('select', {}, ...[...new Set(['', ...L.STATUSES, value])].map((s) => el('option', { textContent: s || 'Not set', value: s })));
+    input = el('select', {}, ...[...new Set([...(editing.required.includes(column) ? [] : ['']), ...L.STATUSES, value])].map((s) => el('option', { textContent: s || 'Not set', value: s })));
   } else if (L.LONG_FIELDS.includes(column)) input = el('textarea');
   else if (L.DATE_FIELDS.includes(column) && (!value || /^\d{4}-\d{2}-\d{2}$/.test(value))) input = el('input', { type: 'date' });
   else input = el('input', { type: 'text', autocomplete: 'off', inputMode: L.NUMBER_FIELDS.includes(column) ? 'numeric' : 'text' });
-  Object.assign(input, { id, name: column, value });
+  Object.assign(input, { id, name: column, value, required: editing.required.includes(column) });
   if (column === 'Genre' || column === 'Sub-Genre') {
     const list = el('datalist', { id: `${id}-list` }, ...[...new Set(state.books.map((b) => b[column]))].filter(Boolean).sort().map((v) => el('option', { value: v })));
     input.setAttribute('list', list.id);
@@ -569,7 +569,7 @@ function fieldFor(column, value) {
 
 function wrap(column, input, ...extra) {
   const wide = ['Title', 'Author(s)', 'Source URL'].includes(column) || L.LONG_FIELDS.includes(column);
-  return el('div', { className: `field${wide ? ' wide' : ''}` }, el('label', { htmlFor: input.id, textContent: column === 'Title' ? 'Title (required)' : column }), input, ...extra);
+  return el('div', { className: `field${wide ? ' wide' : ''}` }, el('label', { htmlFor: input.id, textContent: input.required ? `${column} (required)` : column }), input, ...extra);
 }
 
 /** Open a book, or a new one. A scanned book starts with the fields found for it. */
@@ -577,7 +577,9 @@ function openEditor(book, found = {}, note = '') {
   const original = book ? { ...L.blankBook(), ...book }
     : { ...L.blankBook(), 'Book ID': L.newId(), Format: 'Physical', Copies: '1', Status: 'To be Read', 'Date Added': L.today(), 'Source Tab': 'Added in app', ...found };
   const cover = state.covers[original['Book ID']] || '';
-  editing = { original, isNew: !book, cover, coverBefore: cover };
+  // Only a book typed in by hand needs all of these. Books already in the sheet, and details from a scan (which come with a note), may lack some.
+  const required = book || note ? ['Title'] : ['Title', 'Author(s)', 'Status'];
+  editing = { original, isNew: !book, required, cover, coverBefore: cover };
   showCover();
   $('editor-title').textContent = !state.canEdit ? 'Book details' : book ? 'Edit book' : 'Add book';
   $('save').textContent = book ? 'Save changes' : 'Add book';
@@ -615,7 +617,8 @@ $('form').onsubmit = async (event) => {
   const changes = formChanges();
   const { original, isNew } = editing;
   const book = { ...original, ...changes };
-  if (!book.Title) { formError('Enter a title.'); document.getElementsByName('Title')[0].focus(); return; }
+  const missing = editing.required.filter((c) => !book[c]);
+  if (missing.length) { formError(`Fill in ${missing.join(' and ')}.`); document.getElementsByName(missing[0])[0].focus(); return; }
   for (const c of L.NUMBER_FIELDS) {
     if (c in changes && changes[c] && !/^\d[\d,]*$/.test(changes[c])) { formError(`${c} must be a whole number.`); return; }
   }
