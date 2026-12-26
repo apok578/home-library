@@ -145,7 +145,7 @@ const LETTERS = { ø: 'o', æ: 'ae', œ: 'oe', ł: 'l', ß: 'ss', đ: 'd', ð: '
 const spaced = (s) => s.replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const simple = (s) => fold(s).replace(/[øæœłßđðþ]/g, (c) => LETTERS[c]).replace(/&/g, ' and ');
 /** Lower-case words with single spaces: "Handmaid's" becomes "handmaids". */
-const tidy = (s) => spaced(simple(s).replace(/['’‘ʼ`]/g, ''));
+export const tidy = (s) => spaced(simple(s).replace(/['’‘ʼ`]/g, ''));
 const noArticle = (s) => s.replace(/^(the|a|an) (?=.)/, '');
 
 /** All the words in a field, with a space around each. Adds "brien" for "O'Brien" and "rf" for "R. F.". */

@@ -3,6 +3,7 @@ import * as L from './library.js';
 import * as S from './sheets.js';
 import * as store from './store.js';
 import * as scan from './scan.js';
+import * as C from './covers.js';
 
 const $ = (id) => document.getElementById(id);
 const PAGE_SIZES = [20, 50, 100];
@@ -10,7 +11,7 @@ const isLocal = ['localhost', '127.0.0.1'].includes(location.hostname);
 const demo = isLocal && new URLSearchParams(location.search).has('demo');
 
 const state = {
-  books: [], removed: [], fields: [], colors: {}, distinct: {}, canEdit: true, duplicates: new Set(),
+  books: [], removed: [], fields: [], colors: {}, distinct: {}, covers: {}, canEdit: true, duplicates: new Set(),
   view: 'library', filter: 'all', labels: {}, column: '', query: '', sort: 'title', dir: 1, best: true, deep: false,
   letter: '', page: 1, perPage: PAGE_SIZES.find((n) => String(n) === localStorage.getItem('perPage')) || 100, showing: '', results: [], busy: false,
 };
@@ -111,8 +112,8 @@ async function refresh() {
   try {
     const fresh = await S.readLibrary();
     if (turn !== latest) return; // a newer read has started, so this one may be out of date
-    const { books, removed, colors, distinct, canEdit } = state;
-    const unchanged = !$('library').hidden && JSON.stringify(fresh) === JSON.stringify({ books, removed, colors, distinct, canEdit });
+    const { books, removed, colors, distinct, covers, canEdit } = state;
+    const unchanged = !$('library').hidden && JSON.stringify(fresh) === JSON.stringify({ books, removed, colors, distinct, covers, canEdit });
     const at = new Date();
     if (!unchanged) {
       Object.assign(state, fresh);
@@ -149,7 +150,7 @@ function showLibrary() {
   $('start').hidden = true;
   $('library').hidden = false;
   $('refresh').hidden = $('menu-open').hidden = false;
-  $('share').hidden = !state.canEdit;
+  $('share').hidden = $('find-covers').hidden = !state.canEdit;
   listFields();
   render();
 }
@@ -234,7 +235,7 @@ function showReading() {
   $('reading-none').hidden = books.length > 0;
   $('reading-list').hidden = !books.length;
   $('reading-list').replaceChildren(...books.map((book) => el('li', {}, el('button', { type: 'button', onclick: () => openEditor(book) },
-    spineFor(book), el('span', {}, el('b', { textContent: book.Title || 'Untitled' }), el('small', { textContent: book['Author(s)'] || 'Unknown author' }))))));
+    spineFor(book), ...(C.hasCover(state.covers[book['Book ID']]) ? [coverFor(book)] : []), el('span', {}, el('b', { textContent: book.Title || 'Untitled' }), el('small', { textContent: book['Author(s)'] || 'Unknown author' }))))));
 }
 
 const ANY = 'any'; // option values are prefixed, so no status in the sheet can clash with it
@@ -386,10 +387,12 @@ const genreColor = (genre) => state.colors[genre] || L.defaultColor(genre);
 function layOut() {
   const columns = shownColumns().filter((c) => c !== 'Author(s)');
   const shelf = $('shelf');
-  shelf.style.setProperty('--tracks', ['26px', 'minmax(230px, 2.4fr)', ...columns.map((c) => `minmax(${minWidth(c)}px, 1fr)`)].join(' '));
-  shelf.style.setProperty('--least', `${26 + 230 + 28 + columns.reduce((n, c) => n + minWidth(c) + 14, 14)}px`);
+  const covers = showsCovers();
+  shelf.classList.toggle('with-covers', covers);
+  shelf.style.setProperty('--tracks', ['26px', ...(covers ? ['44px'] : []), 'minmax(230px, 2.4fr)', ...columns.map((c) => `minmax(${minWidth(c)}px, 1fr)`)].join(' '));
+  shelf.style.setProperty('--least', `${26 + 230 + 28 + (covers ? 58 : 0) + columns.reduce((n, c) => n + minWidth(c) + 14, 14)}px`);
   shelf.classList.toggle('restoring', state.canEdit && (state.view === 'removed' || ['duplicates', 'marked'].includes(state.filter)));
-  $('heads').replaceChildren(el('span'), ...['Title', ...columns].map((c) => el('span', { textContent: c })));
+  $('heads').replaceChildren(el('span'), ...(covers ? [el('span')] : []), ...['Title', ...columns].map((c) => el('span', { textContent: c })));
 }
 
 /** A spine as thick as the book: page count sets its width, genre its color. */
@@ -402,6 +405,22 @@ function spineFor(book) {
   return spine;
 }
 
+/* Covers stand beside the spines, once any book has one. */
+
+const showsCovers = () => Object.values(state.covers).some(C.hasCover);
+
+function picture(cover, size, alt = '') {
+  const image = el('img', { alt, loading: 'lazy', decoding: 'async', referrerPolicy: 'no-referrer' });
+  image.onerror = () => image.remove(); // offline, or the picture is gone
+  image.src = C.coverUrl(cover, size);
+  return image;
+}
+
+function coverFor(book) {
+  const cover = state.covers[book['Book ID']];
+  return el('span', { className: 'cover' }, ...(C.hasCover(cover) ? [picture(cover, 'M')] : []));
+}
+
 function rowFor(book) {
   const spine = spineFor(book);
   const columns = shownColumns();
@@ -412,7 +431,7 @@ function rowFor(book) {
   if (columns.includes('Author(s)')) name.append(el('span', {}, ...(book['Author(s)'] ? contents(book, 'Author(s)') : ['Unknown author'])));
   const cells = columns.filter((c) => c !== 'Author(s)').map((c) => el('span', { className: `cell${book[c] ? '' : ' blank'}` },
     el('small', { textContent: `${c} ` }), ...contents(book, c)));
-  const row = el('div', { className: 'row' }, spine, name, el('div', { className: 'cells' }, ...cells));
+  const row = el('div', { className: 'row' }, spine, ...(showsCovers() ? [coverFor(book)] : []), name, el('div', { className: 'cells' }, ...cells));
 
   if (removed && state.canEdit) {
     const restore = el('button', { type: 'button', textContent: 'Restore' });
@@ -522,7 +541,7 @@ async function change(button, write, done, onError = (e) => toast(e.message)) {
   return written;
 }
 
-let editing = null; // { original, isNew }
+let editing = null; // { original, isNew, cover, coverBefore }
 
 function fieldFor(column, value) {
   const id = `f-${L.COLUMNS.indexOf(column)}`;
@@ -557,7 +576,9 @@ function wrap(column, input, ...extra) {
 function openEditor(book, found = {}, note = '') {
   const original = book ? { ...L.blankBook(), ...book }
     : { ...L.blankBook(), 'Book ID': L.newId(), Format: 'Physical', Copies: '1', Status: 'To be Read', 'Date Added': L.today(), 'Source Tab': 'Added in app', ...found };
-  editing = { original, isNew: !book };
+  const cover = state.covers[original['Book ID']] || '';
+  editing = { original, isNew: !book, cover, coverBefore: cover };
+  showCover();
   $('editor-title').textContent = !state.canEdit ? 'Book details' : book ? 'Edit book' : 'Add book';
   $('save').textContent = book ? 'Save changes' : 'Add book';
   $('remove').hidden = !book || !state.canEdit;
@@ -598,12 +619,19 @@ $('form').onsubmit = async (event) => {
   for (const c of L.NUMBER_FIELDS) {
     if (c in changes && changes[c] && !/^\d[\d,]*$/.test(changes[c])) { formError(`${c} must be a whole number.`); return; }
   }
-  if (!isNew && !Object.keys(changes).length) { $('editor').close(); return; }
+  const { cover } = editing;
+  const newCover = cover !== editing.coverBefore;
+  if (!isNew && !Object.keys(changes).length && !newCover) { $('editor').close(); return; }
   if (isNew && !book.ISBN) book.ISBN = book['ISBN-13'];
   $('editor-error').hidden = true;
-  const ok = await change($('save'), () => (isNew ? S.addBook(book) : S.updateBook(original, changes)),
+  const ok = await change($('save'), async () => {
+    if (isNew) await S.addBook(book); else if (Object.keys(changes).length) await S.updateBook(original, changes);
+    if (newCover) await S.saveCovers({ [book['Book ID']]: cover });
+  },
+   
     isNew ? `Added “${book.Title}”.` : `Saved “${book.Title}”.`, (e) => formError(e.message));
   if (ok) $('editor').close();
+  if (ok && isNew) coverForNew(book);
 };
 
 $('remove').onclick = async () => {
@@ -613,6 +641,205 @@ $('remove').onclick = async () => {
   const ok = await change($('remove'), () => S.removeBook(original['Book ID']), `Removed “${original.Title}”.`, (e) => formError(e.message));
   if (ok) $('editor').close();
 };
+
+/* A book's cover. Changes are kept with the rest of the form until it's saved. */
+
+function showCover() {
+  const { original, isNew, cover } = editing;
+  const shown = C.hasCover(cover);
+  $('cover').hidden = isNew || (!shown && !state.canEdit);
+  $('cover-picture').replaceChildren(shown ? picture(cover, 'L', `Cover of ${original.Title}`) : el('span', { textContent: 'No cover' }));
+  $('cover-tools').hidden = !state.canEdit;
+  $('cover-choose').textContent = shown ? 'Choose another cover' : 'Find a cover';
+  $('cover-clear').hidden = !shown;
+  const isbn = C.isbnOf(original);
+  $('cover-source').hidden = !C.isFromOpenLibrary(cover);
+  $('cover-source').href = isbn ? `https://openlibrary.org/isbn/${isbn}` : 'https://openlibrary.org';
+  $('cover-choices').hidden = $('cover-link-row').hidden = true;
+  $('cover-choices').replaceChildren();
+  $('cover-status').textContent = '';
+}
+function setCover(cover) {
+  editing.cover = cover;
+  showCover();
+  if (cover !== editing.coverBefore) $('cover-status').textContent = 'Choose Save changes to keep this.';
+}
+$('cover-clear').onclick = () => { setCover(C.NONE); $('cover-choose').focus(); };
+$('cover-choose').onclick = async () => {
+  const mine = editing;
+  $('cover-link-row').hidden = true;
+  $('cover-status').textContent = 'Looking on Open Library…';
+  $('cover-choose').disabled = true;
+  let numbers = [];
+  let problem = '';
+  try { numbers = await C.choices(mine.original); } catch { problem = "Couldn't reach Open Library. Try again in a moment."; }
+  $('cover-choose').disabled = false;
+  if (mine !== editing || !$('editor').open) return; // another book is open now
+  $('cover-status').textContent = problem || (numbers.length ? 'Click a cover to use it.' : 'Open Library has no covers for this book. You can use a picture link instead.');
+  $('cover-choices').hidden = !numbers.length;
+  $('cover-choices').replaceChildren(...numbers.map((number, i) => {
+    const button = el('button', { type: 'button', onclick: () => { setCover(number); $('cover-choose').focus(); } }, picture(number, 'M'));
+    button.setAttribute('aria-label', `Use cover ${i + 1} of ${numbers.length}`);
+    button.setAttribute('aria-pressed', number === mine.cover);
+    return button;
+  }));
+};
+$('cover-link').onclick = () => {
+  $('cover-choices').hidden = true;
+  $('cover-status').textContent = '';
+  $('cover-link-row').hidden = false;
+  $('cover-address').value = '';
+  $('cover-address').focus();
+};
+$('cover-use').onclick = () => {
+  const mine = editing;
+  const cover = C.fromLink($('cover-address').value);
+  if (!cover) { $('cover-status').textContent = 'Paste a link that starts with https://'; return; }
+  $('cover-status').textContent = 'Checking the picture…';
+  const test = el('img', { referrerPolicy: 'no-referrer' });
+  test.onload = () => { if (mine === editing) setCover(cover); };
+  test.onerror = () => { if (mine === editing) $('cover-status').textContent = "That link doesn't open as a picture. Copy the address of the image itself."; };
+  test.src = C.coverUrl(cover, 'L');
+};
+$('cover-address').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('cover-use').click(); } };
+
+/** Look up a new book's cover quietly. If it fails, Find book covers picks it up later. */
+async function coverForNew(book) {
+  const id = book['Book ID'];
+  try {
+    const cover = (await C.byIsbn([book])).get(id) || (await C.byTitle([book])).get(id);
+    if (!cover) return;
+    await S.saveCovers({ [id]: cover });
+    await refresh();
+  } catch { /* the book itself is saved */ }
+}
+
+/* Finding covers for the whole library */
+
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const inGroups = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+let stopFinding = false;
+let likely = []; // [{ book, cover }] matched by title and author, to check before saving
+
+function findingStatus(text, isProblem = false) {
+  $('finding-status').textContent = text;
+  $('finding-status').classList.toggle('error', isProblem);
+}
+const withoutCover = () => state.books.filter((b) => !state.covers[b['Book ID']]);
+const notFound = () => state.books.filter((b) => state.covers[b['Book ID']] === C.MISSING);
+
+function openFinding() {
+  likely = [];
+  const missing = notFound().length;
+  const waiting = withoutCover().length;
+  $('finding-about').hidden = false;
+  $('finding-about').textContent = `${waiting ? `${plural(waiting)} ${waiting === 1 ? "hasn't" : "haven't"} been looked up yet.` : 'Every book has been looked up.'} The app asks Open Library, a free public catalog, and sends only ISBNs, titles and authors. A large library takes several minutes. Keep the app open.`;
+  $('finding-again').hidden = !missing;
+  $('finding-again-box').checked = !waiting;
+  $('finding-again-text').textContent = `Try again for ${plural(missing)} with no cover found before`;
+  $('finding-list').replaceChildren();
+  $('finding-go').textContent = 'Find covers';
+  $('finding-go').disabled = !waiting && !missing;
+  $('finding-go').onclick = findCovers;
+  $('finding-cancel').textContent = 'Close';
+  findingStatus('');
+  if (!$('finding').open) $('finding').showModal();
+}
+$('find-covers').onclick = () => { $('menu').hidePopover(); openFinding(); };
+
+async function findCovers() {
+  if (state.busy) return;
+  const books = [...withoutCover(), ...($('finding-again-box').checked ? notFound() : [])];
+  if (!books.length) { findingStatus('Every book has been looked up.'); return; }
+  state.busy = $('finding-go').disabled = true;
+  stopFinding = false;
+  $('finding-again').hidden = true;
+  $('finding-cancel').textContent = 'Stop';
+  let unsaved = {};
+  let found = 0;
+  let checked = 0;
+  let problem = '';
+  likely = [];
+  const keep = async (least) => {
+    if (Object.keys(unsaved).length < least) return;
+    await S.saveCovers(unsaved);
+    unsaved = {};
+  };
+  const show = () => findingStatus(`Checked ${checked.toLocaleString()} of ${plural(books.length)}. Found ${(found + likely.length).toLocaleString()} covers.`);
+  show();
+  try {
+    const left = books.filter((b) => !C.isbnOf(b));
+    for (const group of inGroups(books.filter(C.isbnOf), 40)) {
+      if (stopFinding) break;
+      const covers = await C.byIsbn(group);
+      for (const book of group) {
+        const cover = covers.get(book['Book ID']);
+        if (cover) { unsaved[book['Book ID']] = cover; found++; checked++; } else left.push(book);
+      }
+      show();
+      await keep(200);
+      await pause(1000); // Open Library asks for no more than about one request a second
+    }
+    for (const group of inGroups(left, 6)) {
+      if (stopFinding) break;
+      const covers = await C.byTitle(group);
+      for (const book of group) {
+        const cover = covers.get(book['Book ID']);
+        if (cover) likely.push({ book, cover }); else unsaved[book['Book ID']] = C.MISSING;
+        checked++;
+      }
+      show();
+      await keep(200);
+      await pause(1000);
+    }
+  } catch (e) { problem = ['TypeError', 'TimeoutError', 'SyntaxError'].includes(e.name) || e.message.startsWith('Open Library') ? "Open Library didn't answer." : e.message; }
+  try { await keep(1); } catch (e) { problem = e.message; }
+  try { await refresh(); } catch { problem ||= "The list couldn't refresh, so tap Refresh."; }
+  state.busy = false;
+  $('finding-cancel').disabled = false;
+  $('finding-cancel').textContent = 'Close';
+  const outcome = `Found ${(found + likely.length).toLocaleString()} covers for ${plural(checked)} checked.`;
+  if (problem) findingStatus(`${outcome} Then it stopped: ${problem} You can carry on from here.`, true);
+  else findingStatus(checked < books.length ? `${outcome} Stopped. You can carry on later.` : outcome);
+  $('finding-about').hidden = true;
+  if (likely.length) reviewLikely();
+  else {
+    $('finding-go').textContent = 'Carry on';
+    $('finding-go').disabled = checked >= books.length;
+  }
+}
+
+function reviewLikely() {
+  $('finding-about').hidden = false;
+  $('finding-about').textContent = `${likely.length === 1 ? 'This one was' : `These ${likely.length.toLocaleString()} were`} matched by title and author, so check ${likely.length === 1 ? 'it' : 'them'}. Untick any that are wrong, then save. The others are already saved.`;
+  $('finding-list').replaceChildren(...likely.map(({ book, cover }, i) => el('li', {}, el('label', {},
+    el('input', { type: 'checkbox', value: i, checked: true }), el('span', { className: 'cover' }, picture(cover, 'M')),
+    el('span', {}, el('b', { textContent: book.Title }), el('small', { textContent: book['Author(s)'] }))))));
+  $('finding-go').textContent = 'Save these covers';
+  $('finding-go').disabled = false;
+  $('finding-go').onclick = async () => {
+    const covers = Object.fromEntries([...$('finding-list').querySelectorAll('input')].map((box) => {
+      const { book, cover } = likely[box.value];
+      return [book['Book ID'], box.checked ? cover : C.NONE];
+    }));
+    const n = Object.values(covers).filter(C.hasCover).length;
+    const ok = await change($('finding-go'), () => S.saveCovers(covers), `Saved ${n.toLocaleString()} ${n === 1 ? 'cover' : 'covers'}.`, (e) => findingStatus(e.message, true));
+    if (ok) { likely = []; $('finding').close(); }
+  };
+}
+
+async function closeFinding() {
+  if (state.busy) {
+    stopFinding = true; // finishes the request under way first
+    $('finding-cancel').disabled = true;
+    $('finding-cancel').textContent = 'Stopping…';
+    return;
+  }
+  if (likely.length && !await ask('Close without saving these?', "The covers matched by title won't be saved. You can find them again later.", 'Close')) return;
+  $('finding').close();
+}
+$('finding-cancel').onclick = closeFinding;
+$('finding').addEventListener('cancel', (e) => { e.preventDefault(); closeFinding(); });
 
 /* Books that share an ISBN but aren't duplicates */
 
@@ -741,7 +968,7 @@ $('cleaning').addEventListener('cancel', (e) => { e.preventDefault(); closeClean
 
 async function closeEditor() {
   if (state.busy) return;
-  if (Object.keys(formChanges()).length && !await ask('Discard your changes?', 'What you typed will be lost.', 'Discard changes')) return;
+  if ((Object.keys(formChanges()).length || editing.cover !== editing.coverBefore) && !await ask('Discard your changes?', 'What you typed will be lost.', 'Discard changes')) return;
   $('editor').close();
 }
 $('editor-close').onclick = closeEditor;
@@ -929,7 +1156,7 @@ async function start() {
   if (!S.connected()) return showConnect();
   const saved = await store.load();
   if (saved) {
-    Object.assign(state, { books: saved.books, removed: saved.removed, colors: saved.colors || {}, distinct: saved.distinct || {}, canEdit: saved.canEdit !== false, duplicates: L.duplicateIds(saved.books, saved.distinct || {}) });
+    Object.assign(state, { books: saved.books, removed: saved.removed, colors: saved.colors || {}, distinct: saved.distinct || {}, covers: saved.covers || {}, canEdit: saved.canEdit !== false, duplicates: L.duplicateIds(saved.books, saved.distinct || {}) });
     showLibrary();
     synced(saved.at);
   }

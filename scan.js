@@ -30,7 +30,7 @@ export function booksWithIsbn(books, isbn) {
 /* ---------- Looking up a book ---------- */
 
 const API = 'https://openlibrary.org';
-async function get(path, seconds) {
+export async function get(path, seconds) {
   const res = await fetch(API + path, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(seconds * 1000) });
   if (!res.ok) throw new Error(`Open Library returned error ${res.status}`);
   return res.json();

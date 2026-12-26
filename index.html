@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://openlibrary.org; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://openlibrary.org; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="theme-color" content="#e6dfd0">
 <title>Home Library</title>
@@ -25,6 +25,7 @@
   </div>
   <div id="menu" popover>
     <button id="show-removed" type="button">Removed books</button>
+    <button id="find-covers" type="button">Find book covers</button>
     <div class="looks" role="group" aria-label="Look">
       <span aria-hidden="true">Look</span>
       <button type="button" data-look="boston">Boston</button>
@@ -109,6 +110,21 @@
     <div class="body">
       <p id="editor-error" class="error" role="alert" hidden></p>
       <p id="editor-note" class="note" hidden></p>
+      <div id="cover" hidden>
+        <div id="cover-picture"></div>
+        <div id="cover-tools">
+          <button id="cover-choose" type="button"></button>
+          <button id="cover-link" type="button">Use a picture link</button>
+          <button id="cover-clear" type="button">Remove cover</button>
+          <a id="cover-source" target="_blank" rel="noopener noreferrer">Cover from Open Library</a>
+        </div>
+        <div id="cover-link-row" hidden>
+          <label for="cover-address">Picture link</label>
+          <div><input id="cover-address" type="url" autocomplete="off" placeholder="https://…"><button id="cover-use" type="button">Use</button></div>
+        </div>
+        <p id="cover-status" role="status"></p>
+        <div id="cover-choices" role="group" aria-label="Covers to choose from" hidden></div>
+      </div>
       <div id="main-fields" class="fields"></div>
       <details><summary>More fields</summary><div id="more-fields" class="fields"></div></details>
     </div>
@@ -174,6 +190,17 @@
     <ul id="cleaning-list"></ul>
   </div>
   <footer><button id="cleaning-cancel" type="button">Cancel</button><button id="cleaning-mark" type="button" hidden>Mark unticked as not duplicates</button><button id="cleaning-go" class="primary" type="button"></button></footer>
+</dialog>
+
+<dialog id="finding" class="sheet" aria-labelledby="finding-title">
+  <header><h2 id="finding-title">Find book covers</h2></header>
+  <div class="body">
+    <p id="finding-status" role="status"></p>
+    <p id="finding-about"></p>
+    <label id="finding-again"><input id="finding-again-box" type="checkbox"><span id="finding-again-text"></span></label>
+    <ul id="finding-list"></ul>
+  </div>
+  <footer><button id="finding-cancel" type="button">Close</button><button id="finding-go" class="primary" type="button">Find covers</button></footer>
 </dialog>
 
 <dialog id="devices" class="sheet" aria-labelledby="devices-title">
