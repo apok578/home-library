@@ -38,7 +38,7 @@ export function forgetConnection() {
 async function call(action, details = {}) {
   if (!navigator.onLine) throw new Error("You're offline. Changes need a connection.");
   if (!connection) throw new KeyError('Connect this device first.');
-  const saving = action !== 'read' && action !== 'viewKey';
+  const saving = !['read', 'viewKey', 'lookup'].includes(action);
   const unsure = saving ? ' Refresh to see whether your change was saved.' : '';
   let data;
   try {
@@ -103,5 +103,7 @@ export const saveColors = (changes) => call('colors', { changes });
 export const saveDistinct = (marks) => saveColors(Object.fromEntries(Object.entries(marks).map(([id, key]) => [MARK + id, key])));
 /** Covers by book ID, saved the same way. */
 export const saveCovers = (covers) => saveColors(Object.fromEntries(Object.entries(covers).map(([id, cover]) => [COVER + id, cover])));
+/** Another catalog's own answer about an ISBN, as { status, body } or { noKey }. */
+export const lookUp = (source, isbn, isbn10) => call('lookup', { source, isbn, isbn10 });
 export const viewLink = async () => linkFor((await call('viewKey')).key);
 export const editLink = () => linkFor(connection.key);

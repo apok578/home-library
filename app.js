@@ -3,6 +3,7 @@ import * as L from './library.js';
 import * as S from './sheets.js';
 import * as store from './store.js';
 import * as scan from './scan.js';
+import { lookUpElsewhere } from './catalogs.js';
 import * as C from './covers.js';
 import * as Look from './lookup.js';
 
@@ -1239,13 +1240,23 @@ async function fetchBook(isbn) {
   const byHand = ['Enter details myself', () => finishScan(null, { ISBN: isbn, 'ISBN-13': isbn })];
   if (!navigator.onLine) { scanStatus("You're offline. Looking up a book needs a connection.", ['Try again', () => fetchBook(isbn)], byHand); return; }
   scanStatus(`Looking up ${isbn}…`);
-  try {
-    const result = await scan.lookUp(isbn, state.books);
+  const problems = [];
+  let result = null;
+  try { result = await scan.lookUp(isbn, state.books); } catch { problems.push("Couldn't reach Open Library."); }
+  if (turn !== scanTurn) return;
+  if (!result) {
+    scanStatus(`${problems[0] || `Open Library doesn't have ${isbn}.`} Checking Google Books and the Library of Congress…`);
+    const more = await lookUpElsewhere(isbn, state.books, S.lookUp);
     if (turn !== scanTurn) return;
-    if (!result) { scanStatus(`Open Library has no details for ${isbn}.`, byHand, ['Scan another book', openScan]); return; }
-    finishScan(null, result.fields, `Details from Open Library. Check them before adding.${result.choices.length ? ` Possible genres: ${result.choices.join(', ')}.` : ''}`);
-  } catch {
-    if (turn === scanTurn) scanStatus("Couldn't reach Open Library.", ['Try again', () => fetchBook(isbn)], byHand);
+    result = more.result;
+    problems.push(...more.problems);
+  }
+  if (result) {
+    finishScan(null, result.fields, `Details from ${result.source || 'Open Library'}. Check them before adding.${result.choices.length ? ` Possible genres: ${result.choices.join(', ')}.` : ''}`);
+  } else if (problems.length) {
+    scanStatus(`No details found for ${isbn}. ${problems.join(' ')}`, ['Try again', () => fetchBook(isbn)], byHand, ['Scan another book', openScan]);
+  } else {
+    scanStatus(`Open Library, Google Books and the Library of Congress have no details for ${isbn}.`, byHand, ['Scan another book', openScan]);
   }
 }
 
