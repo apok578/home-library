@@ -898,6 +898,16 @@ const inGroups = (list, size) => Array.from({ length: Math.ceil(list.length / si
 let stopFinding = false;
 let likely = []; // [{ book, cover }] matched by title and author, to check before saving
 
+// Google Books allows about 1,000 lookups a day. This leaves plenty for scanning and other devices.
+const GOOGLE_DAILY = 600;
+function googleUsed(more = 0) {
+  let used = {};
+  try { used = JSON.parse(localStorage.getItem('googleCovers')) || {}; } catch { /* start again */ }
+  const n = (used.day === L.today() ? used.n : 0) + more;
+  if (more) localStorage.setItem('googleCovers', JSON.stringify({ day: L.today(), n }));
+  return n;
+}
+
 function findingStatus(text, isProblem = false) {
   $('finding-status').textContent = text;
   $('finding-status').classList.toggle('error', isProblem);
@@ -910,7 +920,7 @@ function openFinding() {
   const missing = notFound().length;
   const waiting = withoutCover().length;
   $('finding-about').hidden = false;
-  $('finding-about').textContent = `${waiting ? `${plural(waiting)} ${waiting === 1 ? "hasn't" : "haven't"} been looked up yet.` : 'Every book has been looked up.'} The app asks Open Library, a free public catalog, and sends only ISBNs, titles and authors. A large library takes several minutes. Keep the app open.`;
+  $('finding-about').textContent = `${waiting ? `${plural(waiting)} ${waiting === 1 ? "hasn't" : "haven't"} been looked up yet.` : 'Every book has been looked up.'} The app asks Open Library, a free public catalog, and sends only ISBNs, titles and authors. If it has no cover, the app sends the ISBN to Google Books, for up to ${GOOGLE_DAILY} books a day. A large library takes several minutes. Keep the app open.`;
   $('finding-again').hidden = !missing;
   $('finding-again-box').checked = !waiting;
   $('finding-again-text').textContent = `Try again for ${plural(missing)} with no cover found before`;
@@ -936,6 +946,7 @@ async function findCovers() {
   let found = 0;
   let checked = 0;
   let problem = '';
+  let googleNote = '';
   likely = [];
   const keep = async (least) => {
     if (Object.keys(unsaved).length < least) return;
@@ -957,11 +968,13 @@ async function findCovers() {
       await keep(200);
       await pause(1000); // Open Library asks for no more than about one request a second
     }
+    const forGoogle = [];
     for (const group of inGroups(left, 6)) {
       if (stopFinding) break;
       const covers = await C.byTitle(group);
       for (const book of group) {
         const cover = covers.get(book['Book ID']);
+        if (!cover && C.isbnOf(book)) { forGoogle.push(book); continue; }
         if (cover) likely.push({ book, cover }); else unsaved[book['Book ID']] = C.MISSING;
         checked++;
       }
@@ -969,6 +982,27 @@ async function findCovers() {
       await keep(200);
       await pause(1000);
     }
+    let failures = 0; // in a row
+    while (forGoogle.length && !stopFinding) {
+      if (googleUsed() >= GOOGLE_DAILY) { googleNote = `${plural(forGoogle.length)} can be checked in Google Books tomorrow, because of its daily limit.`; break; }
+      if (failures >= 3) { googleNote = `${plural(forGoogle.length)} still to check in Google Books. ${googleNote}`; break; }
+      const pair = forGoogle.splice(0, Math.min(2, GOOGLE_DAILY - googleUsed()));
+      googleUsed(pair.length);
+      const answers = await Promise.all(pair.map((book) => googleCovers(C.isbnOf(book), S.lookUp)));
+      answers.forEach((answer, i) => {
+        if (answer.problem) { failures++; googleNote = answer.problem; forGoogle.push(pair[i]); return; }
+        failures = 0;
+        unsaved[pair[i]['Book ID']] = answer.covers[0] || C.MISSING;
+        if (answer.covers.length) found++;
+        checked++;
+      });
+      show();
+      await keep(200);
+      await pause(500);
+    }
+    if (!forGoogle.length || stopFinding) googleNote = '';
+    // Books not reached yet go back to "not looked up", so the next search starts with them.
+    for (const book of forGoogle) if (state.covers[book['Book ID']]) unsaved[book['Book ID']] = null;
   } catch (e) { problem = ['TypeError', 'TimeoutError', 'SyntaxError'].includes(e.name) || e.message.startsWith('Open Library') ? "Open Library didn't answer." : e.message; }
   try { await keep(1); } catch (e) { problem = e.message; }
   try { await refresh(); } catch { problem ||= "The list couldn't refresh, so tap Refresh."; }
@@ -977,6 +1011,7 @@ async function findCovers() {
   $('finding-cancel').textContent = 'Close';
   const outcome = `Found ${(found + likely.length).toLocaleString()} covers for ${plural(checked)} checked.`;
   if (problem) findingStatus(`${outcome} Then it stopped: ${problem} You can carry on from here.`, true);
+  else if (googleNote) findingStatus(`${outcome} ${googleNote}`);
   else findingStatus(checked < books.length ? `${outcome} Stopped. You can carry on later.` : outcome);
   $('finding-about').hidden = true;
   if (likely.length) reviewLikely();
