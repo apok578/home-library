@@ -13,7 +13,7 @@ const isLocal = ['localhost', '127.0.0.1'].includes(location.hostname);
 const demo = isLocal && new URLSearchParams(location.search).has('demo');
 
 const state = {
-  books: [], removed: [], fields: [], colors: {}, distinct: {}, covers: {}, canEdit: true, duplicates: new Set(),
+  books: [], removed: [], fields: [], colors: {}, distinct: {}, covers: {}, canEdit: true, duplicates: new Set(), versions: new Map(),
   view: 'library', filter: 'all', labels: {}, column: '', query: '', sort: 'title', dir: 1, best: true,
   letter: '', page: 1, perPage: PAGE_SIZES.find((n) => String(n) === localStorage.getItem('perPage')) || 100, showing: '', results: [], busy: false,
 };
@@ -106,6 +106,15 @@ async function followLink() {
 }
 window.addEventListener('hashchange', followLink);
 
+/** Work out again which books share an ISBN and which are versions of one book. */
+function compareBooks() {
+  state.duplicates = L.duplicateIds(state.books, state.distinct);
+  state.versions = L.linkVersions(state.books);
+}
+const versionsOf = (book) => state.versions.get(book['Book ID']) || [book];
+/** The All list shows linked versions as one listing. The other lists show each on its own. */
+const combining = () => state.view === 'library' && state.filter === 'all';
+
 let latest = 0;
 /** Read everything from the sheet and keep a copy for offline viewing. */
 async function refresh() {
@@ -119,7 +128,7 @@ async function refresh() {
     const at = new Date();
     if (!unchanged) {
       Object.assign(state, fresh);
-      state.duplicates = L.duplicateIds(state.books, state.distinct);
+      compareBooks();
     }
     await store.save({ ...fresh, at });
     if (!unchanged) showLibrary(); // otherwise keep the reader's place in the list
@@ -179,7 +188,10 @@ function render() {
   if (!removedView && state.filter === 'duplicates') books = books.filter((b) => state.duplicates.has(b['Book ID']));
   else if (!removedView && markedView) books = marked;
   else if (!removedView && state.filter !== 'all') books = books.filter((b) => b.Format === state.filter);
-  const total = books.length;
+  const combined = combining();
+  // A listing matches when any of its versions does, so versions are combined only after filtering.
+  const combine = (list) => (combined ? L.combineVersions(list, state.versions) : list);
+  const total = combine(books).length;
   const labels = removedView ? {} : state.labels;
   books = L.withLabels(books, labels);
   const labelled = Object.keys(labels).length > 0;
@@ -193,6 +205,13 @@ function render() {
   if (state.column !== 'Author(s)') state.letter = '';
   showLetters(books);
   if (state.letter) books = books.filter((b) => L.authorLetter(b) === state.letter);
+  if (combined && ranks) {
+    // The version shown takes the best rank among those that matched.
+    const top = new Map();
+    for (const b of books) { const set = versionsOf(b)[0]; top.set(set, Math.min(top.get(set) ?? Infinity, ranks.get(b))); }
+    for (const b of books) ranks.set(b, top.get(versionsOf(b)[0]));
+  }
+  books = combine(books);
   showChosen(labels);
   showStatuses();
   showReading();
@@ -204,7 +223,7 @@ function render() {
 
   $('count').textContent = state.query || labelled || state.letter
     ? `${books.length.toLocaleString()} of ${total.toLocaleString()} books match`
-    : `${total.toLocaleString()} ${total === 1 ? 'book' : 'books'}`;
+    : `${total.toLocaleString()} ${total === 1 ? 'book' : 'books'}${combined && total < state.books.length ? ` (${state.books.length.toLocaleString()} counting each version)` : ''}`;
   document.querySelectorAll('[data-filter]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.filter === (markedView ? 'duplicates' : state.filter)));
   // "Best match" is offered only during a search.
   const offered = $('sort').querySelector('[value=best]');
@@ -245,7 +264,7 @@ function showReading() {
 const ANY = 'any'; // option values are prefixed, so no status in the sheet can clash with it
 function showStatuses() {
   const chosen = state.labels.Status;
-  const options = L.statusCounts(state.books).filter((s) => s.count || L.STATUSES.includes(s.status) || s.status === chosen);
+  const options = L.statusCounts(state.books, combining() ? state.versions : undefined).filter((s) => s.count || L.STATUSES.includes(s.status) || s.status === chosen);
   $('status').replaceChildren(el('option', { value: ANY, textContent: 'Any status' }),
     ...options.map(({ status, count }) => el('option', { value: `=${status}`, textContent: `${status || 'Not set'} (${count.toLocaleString()})` })));
   const current = options.find((s) => chosen !== undefined && L.fold(s.status).trim() === L.fold(chosen).trim());
@@ -420,8 +439,9 @@ function picture(cover, size, alt = '') {
   return image;
 }
 
-function coverFor(book) {
-  const cover = state.covers[book['Book ID']];
+function coverFor(book, versions = [book]) {
+  // Another version's cover stands in, unless the owner chose to have none.
+  const cover = coverOf(book) !== C.NONE && [book, ...versions].map((b) => state.covers[b['Book ID']]).find(C.hasCover);
   return el('span', { className: 'cover' }, ...(C.hasCover(cover) ? [picture(cover, 'M')] : []));
 }
 
@@ -430,12 +450,15 @@ function rowFor(book) {
   const columns = shownColumns();
   const removed = state.view === 'removed';
   const title = el('b', { textContent: book.Title || 'Untitled' });
+  const versions = combining() ? versionsOf(book) : [book];
+  const formats = versions.length > 1 ? L.formatsIn(versions) : '';
   // The title's button covers the whole row, underneath the labels.
   const name = el('div', { className: 'name' }, removed ? title : el('button', { type: 'button', className: 'open', onclick: () => openEditor(book) }, title));
   if (columns.includes('Author(s)')) name.append(el('span', {}, ...(book['Author(s)'] ? contents(book, 'Author(s)') : ['Unknown author'])));
-  const cells = columns.filter((c) => c !== 'Author(s)').map((c) => el('span', { className: `cell${book[c] ? '' : ' blank'}` },
-    el('small', { textContent: `${c} ` }), ...contents(book, c)));
-  const row = el('div', { className: 'row' }, spine, ...(showsCovers() ? [coverFor(book)] : []), name, el('div', { className: 'cells' }, ...cells));
+  if (formats && !columns.includes('Format')) name.append(el('span', { textContent: formats }));
+  const cells = columns.filter((c) => c !== 'Author(s)').map((c) => el('span', { className: `cell${book[c] ? '' : ' blank'}${c === 'Format' && formats ? ' formats' : ''}` },
+    el('small', { textContent: `${c} ` }), ...(c === 'Format' && formats ? [formats] : contents(book, c))));
+  const row = el('div', { className: 'row' }, spine, ...(showsCovers() ? [coverFor(book, versions)] : []), name, el('div', { className: 'cells' }, ...cells));
 
   if (removed && state.canEdit) {
     const restore = el('button', { type: 'button', textContent: 'Restore' });
@@ -595,10 +618,30 @@ function openEditor(book, found = {}, note = '') {
   $('main-fields').replaceChildren(...L.MAIN_FIELDS.map((c) => fieldFor(c, original[c])));
   if (!book && !note) $('main-fields').children[1].after(lookUpRow()); // a scan has already looked it up
   $('more-fields').replaceChildren(...state.fields.filter((c) => !L.MAIN_FIELDS.includes(c)).map((c) => fieldFor(c, original[c])));
+  showVersions(book);
   if (!state.canEdit) for (const f of $('form').querySelectorAll('[name]')) { if (f.tagName === 'SELECT') f.disabled = true; else f.readOnly = true; }
   document.querySelector('#form details').open = false;
-  $('editor').showModal();
+  if (!$('editor').open) $('editor').showModal();
   document.querySelector('.body').scrollTop = 0;
+}
+
+/** The other versions of a book, each a button that opens it. */
+function showVersions(book) {
+  const others = book ? versionsOf(book).filter((b) => b['Book ID'] !== book['Book ID']) : [];
+  $('versions').hidden = !others.length;
+  $('versions-list').replaceChildren(...others.map((b) => el('li', {}, el('button', { type: 'button', onclick: () => openVersion(b) },
+    ...(showsCovers() ? [coverFor(b)] : []),
+    el('span', {}, el('b', { textContent: b.Format || 'No format' }), ...[
+      b.Title,
+      [b['Audiobook Service'], b['Narrator(s)'] && `Read by ${b['Narrator(s)']}`, b.Length].filter(Boolean).join(' · '),
+      [b.Publisher, b['Publish Date'], (b['ISBN-13'] || b.ISBN) && `ISBN ${b['ISBN-13'] || b.ISBN}`].filter(Boolean).join(' · '),
+      b.Status,
+    ].filter(Boolean).map((t) => el('small', { textContent: t })))))));
+}
+async function openVersion(book) {
+  if (state.busy || !await mayLeave()) return;
+  openEditor(book);
+  $('editor-close').focus();
 }
 
 function formChanges() {
@@ -1277,9 +1320,11 @@ function closeCleaning() {
 $('cleaning-cancel').onclick = closeCleaning;
 $('cleaning').addEventListener('cancel', (e) => { e.preventDefault(); closeCleaning(); });
 
+/** Whether the form can be left: nothing has changed, or the changes can go. */
+const mayLeave = async () => (!Object.keys(formChanges()).length && editing.cover === editing.coverBefore)
+  || ask('Discard your changes?', 'What you typed will be lost.', 'Discard changes');
 async function closeEditor() {
-  if (state.busy) return;
-  if ((Object.keys(formChanges()).length || editing.cover !== editing.coverBefore) && !await ask('Discard your changes?', 'What you typed will be lost.', 'Discard changes')) return;
+  if (state.busy || !await mayLeave()) return;
   $('editor').close();
 }
 $('editor-close').onclick = closeEditor;
@@ -1478,7 +1523,8 @@ async function start() {
   if (!S.connected()) return showConnect();
   const saved = await store.load();
   if (saved) {
-    Object.assign(state, { books: saved.books, removed: saved.removed, colors: saved.colors || {}, distinct: saved.distinct || {}, covers: saved.covers || {}, canEdit: saved.canEdit !== false, duplicates: L.duplicateIds(saved.books, saved.distinct || {}) });
+    Object.assign(state, { books: saved.books, removed: saved.removed, colors: saved.colors || {}, distinct: saved.distinct || {}, covers: saved.covers || {}, canEdit: saved.canEdit !== false });
+    compareBooks();
     showLibrary();
     synced(saved.at);
   }

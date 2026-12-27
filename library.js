@@ -236,12 +236,18 @@ export const LABEL_FIELDS = ['Author(s)', 'Genre', 'Sub-Genre', 'Status'];
 const sameText = (a, b) => fold(a).trim() === fold(b).trim();
 export const currentlyReading = (books) => sortBooks(books.filter((b) => sameText(b.Status, 'Currently Reading')), 'title', 1);
 
-/** Statuses to filter by, with how many books have each: the standard ones, any others in the sheet, then '' for not set. */
-export function statusCounts(books) {
+/** Statuses to filter by, with how many books have each: the standard ones, any others in the sheet, then '' for not set. Linked versions count once. */
+export function statusCounts(books, linked = new Map()) {
   const counts = new Map([...STATUSES, ''].map((s) => [fold(s), { status: s, count: 0 }]));
-  for (const { Status = '' } of books) {
+  const counted = new Map(); // status → the sets already counted
+  for (const book of books) {
+    const { Status = '' } = book;
     const key = fold(Status).trim();
     if (!counts.has(key)) counts.set(key, { status: Status.trim(), count: 0 });
+    if (!counted.has(key)) counted.set(key, new Set());
+    const set = linked.get(book['Book ID']) || book;
+    if (counted.get(key).has(set)) continue;
+    counted.get(key).add(set);
     counts.get(key).count++;
   }
   return [...counts.values()].sort((a, b) => !a.status - !b.status);
@@ -311,4 +317,95 @@ export function duplicatePlan(books, distinct) {
       titlesDiffer: extras.some((b) => sortText(b.Title) !== sortText(keep.Title)),
     };
   });
+}
+
+/* Versions: the physical, eBook and audiobook copies, and other editions, of one book */
+
+const FORMAT_ORDER = ['Physical', 'eBook', 'Audiobook'];
+const formatRank = (b) => (FORMAT_ORDER.indexOf(b.Format) + 1) || FORMAT_ORDER.length + 1;
+const ROMAN = { i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9, x: 10 };
+// Pieces of a title that describe the copy or the kind of book, not which book it is.
+const EDITION = /(?:^| )(?:(?:the|new|revised|expanded|updated|enlarged|annotated|illustrated|deluxe|special|limited|exclusive|collectors|anniversary|audio|unabridged|abridged|complete|first|second|third|fourth|fifth|\d+(?:st|nd|rd|th)?) )+edition$/;
+const KIND = /^(?:a novel|a memoir|novel|stories|essays|poems)$/;
+const OTHERS = / and other (?:essays|stories|poems|writings)$/;
+const PART = /^(?:volume|vol|book|part|act|number|no) (\d+|[ivx]+)\b ?/;
+
+/** A title as its main part, its volume ('' when it has none) and its subtitle. Notes in brackets are left out. */
+export function titleParts(title) {
+  const text = String(title || '');
+  const [first, ...rest] = text.replace(/\([^)]*\)?/g, ' ').split(':');
+  // "My Struggle, Book 3" is written like "My Struggle: Book 3".
+  const [main, ...after] = [...first.split(/,\s*(?=(?:volume|vol\.?|book|part)\s+[\divx]+\s*$)/i), ...rest].map(tidy);
+  let part = '';
+  const takePart = (piece) => piece.replace(PART, (all, n) => {
+    if (!part && (ROMAN[n] || /^\d/.test(n))) part = String(ROMAN[n] || Number(n));
+    return '';
+  });
+  for (const [, note] of text.matchAll(/\(([^)]*)/g)) takePart(tidy(note));
+  const subtitle = [];
+  for (const piece of after.map(takePart)) {
+    if (piece.replace(EDITION, '') === '' && piece) break; // what follows describes the edition
+    if (piece && !KIND.test(piece)) subtitle.push(piece);
+  }
+  return { main: noArticle(main.replace(EDITION, '').replace(OTHERS, '') || main), part, subtitle: subtitle.join(' ') };
+}
+
+const peopleIn = (book) => new Set(authorParts(book['Author(s)']).filter((p) => p.isName && !isSuffix(p.text)).map((p) => tidy(p.text)).filter(Boolean));
+const begins = (long, short) => `${long} `.startsWith(`${short} `);
+
+/**
+ * Sets of two or more versions of the same book, as a Map from each book's ID to its set, physical copies first.
+ * They share an author, a main title and a volume. A missing subtitle is fine unless the author has
+ * several books it could mean; two different subtitles are two books.
+ */
+export function linkVersions(books) {
+  const alike = new Map();
+  for (const book of books) {
+    const title = titleParts(book.Title);
+    if (!title.main) continue;
+    const key = `${title.main}|${title.part}`;
+    if (!alike.has(key)) alike.set(key, []);
+    alike.get(key).push({ book, subtitle: title.subtitle });
+  }
+  const linked = new Map();
+  for (const found of alike.values()) {
+    if (found.length < 2) continue;
+    for (const x of found) { x.people = peopleIn(x.book); x.last = tidy(lastName(x.book)); x.set = [x]; }
+    const sameAuthor = (x, y) => (x.last && x.last === y.last) || [...x.people].some((p) => y.people.has(p));
+    const oneMeaning = (x) => {
+      const subtitles = [...new Set(found.filter((y) => y.subtitle && sameAuthor(x, y)).map((y) => y.subtitle))];
+      return subtitles.filter((s) => !subtitles.some((t) => t !== s && begins(s, t))).length === 1;
+    };
+    const sameTitle = (x, y) => (x.subtitle && y.subtitle ? begins(x.subtitle, y.subtitle) || begins(y.subtitle, x.subtitle)
+      : x.subtitle === y.subtitle || oneMeaning(x.subtitle ? y : x));
+    found.forEach((x, i) => found.slice(i + 1).forEach((y) => {
+      if (x.set === y.set || !sameAuthor(x, y) || !sameTitle(x, y)) return;
+      const set = [...x.set, ...y.set];
+      for (const z of set) z.set = set;
+    }));
+    for (const x of found) {
+      if (x.set.length > 1 && !linked.has(x.book['Book ID'])) {
+        const set = x.set.map((z) => z.book).sort((a, b) => formatRank(a) - formatRank(b));
+        for (const b of set) linked.set(b['Book ID'], set);
+      }
+    }
+  }
+  return linked;
+}
+
+/** One book for each set of versions: the first of those given, physical before eBook before audiobook. */
+export function combineVersions(books, linked) {
+  const shown = new Map(); // set, or a book with no other version → the book to show
+  for (const b of books) {
+    const set = linked.get(b['Book ID']) || b;
+    if (!shown.has(set) || formatRank(b) < formatRank(shown.get(set))) shown.set(set, b);
+  }
+  return [...shown.values()];
+}
+
+/** "Physical + eBook", or "2 Physical + Audiobook". */
+export function formatsIn(set) {
+  const counts = new Map();
+  for (const { Format } of set) counts.set(Format || 'No format', (counts.get(Format || 'No format') || 0) + 1);
+  return [...counts].map(([format, n]) => (n > 1 ? `${n} ${format}` : format)).join(' + ');
 }
