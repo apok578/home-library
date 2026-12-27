@@ -60,8 +60,15 @@ const titleQuery = (book) => {
   const author = tidy(lastName(book));
   return title && author ? `(title:"${title}" AND author:"${author}")` : '';
 };
-const sameBook = (book, doc) => mainTitle(doc.title) === mainTitle(book.Title)
+export const sameBook = (book, doc) => mainTitle(doc.title) === mainTitle(book.Title)
   && (doc.author_name || []).some((name) => ` ${tidy(name)} `.includes(` ${tidy(lastName(book))} `));
+
+/** The title as written, without its subtitle, and the author's last name; null when either is missing. */
+export function titleAndAuthor(book) {
+  const title = String(book.Title || '').split(/[:(]/)[0].trim();
+  const author = lastName(book);
+  return tidy(title) && tidy(author) ? { title, author } : null;
+}
 
 /** Covers by title and author, for books an ISBN didn't settle. These are likely matches, not certain ones. */
 export async function byTitle(books) {

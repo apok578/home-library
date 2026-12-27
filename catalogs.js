@@ -1,6 +1,8 @@
 // More places to look a book up by ISBN when Open Library doesn't have it: Google Books and the
 // Library of Congress. The helper script asks them, because one needs a private key and the other
-// doesn't answer websites. Only the ISBN is sent. Nothing here changes the library.
+// doesn't answer websites. Only the ISBN is sent, or the title and the author's last name to find a cover.
+// Nothing here changes the library.
+import { sameBook, titleAndAuthor } from './covers.js';
 import { publishDate, suggestGenre, toIsbn10, toIsbn13 } from './scan.js';
 
 const plain = (s) => String(s ?? '').replace(/\r\n?/g, '\n').trim();
@@ -12,7 +14,7 @@ const oneLine = (s) => plain(s).replace(/\s+/g, ' ');
 const withIsbn = (body, isbn) => (JSON.parse(body).items || []).filter(({ volumeInfo: v }) => v?.title && v.industryIdentifiers?.some((i) => toIsbn13(i.identifier) === isbn));
 
 /** Picture links for the covers in Google's answer, wide enough to look sharp. */
-export const coversFromGoogle = (body, isbn) => withIsbn(body, isbn).filter((i) => i.volumeInfo.imageLinks && /^[\w-]+$/.test(i.id))
+const pictures = (items) => items.filter((i) => i.volumeInfo.imageLinks && /^[\w-]+$/.test(i.id))
   .map((i) => `https://books.google.com/books/content?id=${i.id}&printsec=frontcover&img=1&zoom=1&fife=w400`);
 
 /** The book in Google's answer, or null. */
@@ -93,14 +95,14 @@ function toResult(b, isbn, books) {
 }
 
 /** One catalog's answer, as { book } from `read`, or { problem } saying why it couldn't be checked. */
-async function check(ask, isbn, source, name, read) {
+async function check(ask, source, name, read) {
   try {
-    const answer = await ask(source, isbn, toIsbn10(isbn));
+    const answer = await ask();
     if (answer.noKey) return { problem: `${name} wasn't checked, because the spreadsheet has no key for it yet.` };
     if (answer.status === 429) return { problem: `${name} has reached its limit for today.` };
     if (source === 'google' && [400, 401, 403].includes(answer.status)) return { problem: `${name} refused the key saved in the spreadsheet.` };
     if (answer.status !== 200) return { problem: `${name} didn't answer.` };
-    return { book: read(answer.body, isbn) };
+    return { book: read(answer.body) };
   } catch (e) {
     return { problem: e instanceof SyntaxError || e.message === 'unreadable answer' ? `${name} sent an answer the app couldn't read.` : e.message };
   }
@@ -108,7 +110,16 @@ async function check(ask, isbn, source, name, read) {
 
 /** Google Books' covers for an ISBN, as { covers, problem }. */
 export async function googleCovers(isbn, ask) {
-  const { book: covers = [], problem = '' } = await check(ask, isbn, 'google', 'Google Books', coversFromGoogle);
+  const { book: covers = [], problem = '' } = await check(() => ask('google', isbn, toIsbn10(isbn)), 'google', 'Google Books', (body) => pictures(withIsbn(body, isbn)));
+  return { covers, problem };
+}
+
+/** Google Books' covers for books with the same title and author. These are likely matches, not certain ones. */
+export async function googleCoversByTitle(book, askTitle) {
+  const wanted = titleAndAuthor(book);
+  if (!wanted) return { covers: [], problem: '' };
+  const same = (body) => (JSON.parse(body).items || []).filter(({ volumeInfo: v }) => v?.title && sameBook(book, { title: v.title, author_name: v.authors }));
+  const { book: covers = [], problem = '' } = await check(() => askTitle(wanted.title, wanted.author), 'google', 'Google Books', (body) => pictures(same(body)));
   return { covers, problem };
 }
 
@@ -118,8 +129,9 @@ export async function googleCovers(isbn, ask) {
  * and problems says why a catalog couldn't be checked.
  */
 export async function lookUpElsewhere(isbn, books, ask) {
-  const congress = check(ask, isbn, 'congress', 'The Library of Congress', fromCongress);
-  const google = await check(ask, isbn, 'google', 'Google Books', fromGoogle);
+  const from = (source) => () => ask(source, isbn, toIsbn10(isbn));
+  const congress = check(from('congress'), 'congress', 'The Library of Congress', (body) => fromCongress(body, isbn));
+  const google = await check(from('google'), 'google', 'Google Books', (body) => fromGoogle(body, isbn));
   const second = google.book ? {} : await congress;
   const book = google.book || second.book;
   return { result: book ? toResult(book, isbn, books) : null, problems: [...new Set([google.problem, second.problem].filter(Boolean))] };

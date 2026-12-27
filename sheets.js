@@ -105,5 +105,13 @@ export const saveDistinct = (marks) => saveColors(Object.fromEntries(Object.entr
 export const saveCovers = (covers) => saveColors(Object.fromEntries(Object.entries(covers).map(([id, cover]) => [COVER + id, cover])));
 /** Another catalog's own answer about an ISBN, as { status, body } or { noKey }. */
 export const lookUp = (source, isbn, isbn10) => call('lookup', { source, isbn, isbn10 });
+/** Google Books' answer about a title and an author's last name, in the same form. */
+export async function lookUpTitle(title, author) {
+  try { return await call('lookup', { source: 'googleTitle', title, author }); } catch (e) {
+    // What the script said to this before it could search by title.
+    if (/complete ISBN/.test(e.message)) throw new Error('To search by title, paste the new version of the helper script into your spreadsheet and deploy it.');
+    throw e;
+  }
+}
 export const viewLink = async () => linkFor((await call('viewKey')).key);
 export const editLink = () => linkFor(connection.key);

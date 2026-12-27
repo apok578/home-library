@@ -3,7 +3,7 @@ import * as L from './library.js';
 import * as S from './sheets.js';
 import * as store from './store.js';
 import * as scan from './scan.js';
-import { googleCovers, lookUpElsewhere } from './catalogs.js';
+import { googleCovers, googleCoversByTitle, lookUpElsewhere } from './catalogs.js';
 import * as C from './covers.js';
 import * as Look from './lookup.js';
 
@@ -841,18 +841,23 @@ $('cover-choose').onclick = async () => {
   let from = '';
   try { covers = await C.choices(mine.original); } catch { problem = "Couldn't reach Open Library."; }
   const isbn = C.isbnOf(mine.original);
-  if (!covers.length && isbn && mine === editing && $('editor').open) {
+  const byTitle = C.titleAndAuthor(mine.original);
+  if (!covers.length && (isbn || byTitle) && mine === editing && $('editor').open) {
     $('cover-status').textContent = `${problem || 'Open Library has no covers for this book.'} Checking Google Books…`;
-    const google = await googleCovers(isbn, S.lookUp);
+    let google = isbn ? await googleCovers(isbn, S.lookUp) : { covers: [], problem: '' };
+    from = 'From Google Books. ';
+    if (!google.covers.length && !google.problem && byTitle) {
+      google = await googleCoversByTitle(mine.original, S.lookUpTitle);
+      from = 'From Google Books, matched by title and author, so check that it is the right book. ';
+    }
     covers = google.covers;
-    from = covers.length ? 'From Google Books. ' : '';
     problem = [problem, google.problem].filter(Boolean).join(' ');
   }
   $('cover-choose').disabled = false;
   if (mine !== editing || !$('editor').open) return; // another book is open now
   $('cover-status').textContent = covers.length ? `${from}Click a cover to use it.`
     : problem ? `No covers found. ${problem} Try again in a moment, or use a picture link.`
-      : `${isbn ? 'Open Library and Google Books have' : 'Open Library has'} no covers for this book. You can use a picture link instead.`;
+      : `${isbn || byTitle ? 'Open Library and Google Books have' : 'Open Library has'} no covers for this book. You can use a picture link instead.`;
   $('cover-choices').hidden = !covers.length;
   $('cover-choices').replaceChildren(...covers.map((cover, i) => {
     const button = el('button', { type: 'button', onclick: () => { setCover(cover); $('cover-choose').focus(); } }, picture(cover, 'M'));
@@ -922,7 +927,7 @@ function openFinding() {
   const missing = notFound().length;
   const waiting = withoutCover().length;
   $('finding-about').hidden = false;
-  $('finding-about').textContent = `${waiting ? `${plural(waiting)} ${waiting === 1 ? "hasn't" : "haven't"} been looked up yet.` : 'Every book has been looked up.'} The app asks Open Library, a free public catalog, and sends only ISBNs, titles and authors. If it has no cover, the app sends the ISBN to Google Books, for up to ${GOOGLE_DAILY} books a day. A large library takes several minutes. Keep the app open.`;
+  $('finding-about').textContent = `${waiting ? `${plural(waiting)} ${waiting === 1 ? "hasn't" : "haven't"} been looked up yet.` : 'Every book has been looked up.'} The app asks Open Library, a free public catalog, and sends only ISBNs, titles and authors. If it has no cover, the app asks Google Books the same way, up to ${GOOGLE_DAILY} times a day. A large library takes several minutes. Keep the app open.`;
   $('finding-again').hidden = !missing;
   $('finding-again-box').checked = !waiting;
   $('finding-again-text').textContent = `Try again for ${plural(missing)} with no cover found before`;
@@ -935,6 +940,20 @@ function openFinding() {
   if (!$('finding').open) $('finding').showModal();
 }
 $('find-covers').onclick = () => { $('menu').hidePopover(); openFinding(); };
+
+/** Google Books' cover for a book: by ISBN, which is certain, or else by title and author, which needs checking. */
+async function askGoogleForCover(book) {
+  const isbn = C.isbnOf(book);
+  if (isbn) {
+    googleUsed(1);
+    const { covers, problem } = await googleCovers(isbn, S.lookUp);
+    if (covers.length || problem) return { cover: covers[0], problem };
+  }
+  if (!C.titleAndAuthor(book)) return {};
+  googleUsed(1);
+  const { covers, problem } = await googleCoversByTitle(book, S.lookUpTitle);
+  return { cover: covers[0], isLikely: true, problem };
+}
 
 async function findCovers() {
   if (state.busy) return;
@@ -976,7 +995,7 @@ async function findCovers() {
       const covers = await C.byTitle(group);
       for (const book of group) {
         const cover = covers.get(book['Book ID']);
-        if (!cover && C.isbnOf(book)) { forGoogle.push(book); continue; }
+        if (!cover && (C.isbnOf(book) || C.titleAndAuthor(book))) { forGoogle.push(book); continue; }
         if (cover) likely.push({ book, cover }); else unsaved[book['Book ID']] = C.MISSING;
         checked++;
       }
@@ -988,14 +1007,17 @@ async function findCovers() {
     while (forGoogle.length && !stopFinding) {
       if (googleUsed() >= GOOGLE_DAILY) { googleNote = `${plural(forGoogle.length)} can be checked in Google Books tomorrow, because of its daily limit.`; break; }
       if (failures >= 3) { googleNote = `${plural(forGoogle.length)} still to check in Google Books. ${googleNote}`; break; }
-      const pair = forGoogle.splice(0, Math.min(2, GOOGLE_DAILY - googleUsed()));
-      googleUsed(pair.length);
-      const answers = await Promise.all(pair.map((book) => googleCovers(C.isbnOf(book), S.lookUp)));
-      answers.forEach((answer, i) => {
-        if (answer.problem) { failures++; googleNote = answer.problem; forGoogle.push(pair[i]); return; }
+      const pair = forGoogle.splice(0, 2);
+      const answers = await Promise.all(pair.map(askGoogleForCover));
+      answers.forEach(({ cover, isLikely, problem: trouble }, i) => {
+        const book = pair[i];
+        if (trouble) { failures++; googleNote = trouble; forGoogle.push(book); return; }
         failures = 0;
-        unsaved[pair[i]['Book ID']] = answer.covers[0] || C.MISSING;
-        if (answer.covers.length) found++;
+        if (cover && isLikely) likely.push({ book, cover });
+        else {
+          unsaved[book['Book ID']] = cover || C.MISSING;
+          if (cover) found++;
+        }
         checked++;
       });
       show();
