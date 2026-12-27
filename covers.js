@@ -10,6 +10,11 @@ export const hasCover = (v) => isNumber(v) || /^https:\/\/\S+$/.test(v || '');
 /** Sizes: M for lists, L for the largest. A pasted link has only one size. */
 export const coverUrl = (v, size) => (isNumber(v) ? `https://covers.openlibrary.org/b/id/${v}-${size}.jpg` : v);
 export const isFromOpenLibrary = isNumber;
+/** The Google Books page for a cover that came from there, or ''. */
+export const googlePage = (v) => {
+  const id = (v || '').match(/^https:\/\/books\.google\.com\/books\/content\?id=([\w-]+)&/)?.[1];
+  return id ? `https://books.google.com/books?id=${id}` : '';
+};
 /** What to keep for a pasted link: Open Library's own pictures become a number. '' when it isn't a secure link. */
 export function fromLink(text) {
   const link = text.trim();

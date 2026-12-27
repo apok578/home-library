@@ -8,9 +8,16 @@ const oneLine = (s) => plain(s).replace(/\s+/g, ' ');
 
 /* ---------- Google Books ---------- */
 
-/** The book in Google's answer, or null. Google can return near matches, so its ISBN must be the same. */
+/** Google can return near matches, so the ISBN must be the same. */
+const withIsbn = (body, isbn) => (JSON.parse(body).items || []).filter(({ volumeInfo: v }) => v?.title && v.industryIdentifiers?.some((i) => toIsbn13(i.identifier) === isbn));
+
+/** Picture links for the covers in Google's answer, wide enough to look sharp. */
+export const coversFromGoogle = (body, isbn) => withIsbn(body, isbn).filter((i) => i.volumeInfo.imageLinks && /^[\w-]+$/.test(i.id))
+  .map((i) => `https://books.google.com/books/content?id=${i.id}&printsec=frontcover&img=1&zoom=1&fife=w400`);
+
+/** The book in Google's answer, or null. */
 export function fromGoogle(body, isbn) {
-  const item = (JSON.parse(body).items || []).find(({ volumeInfo: v }) => v?.title && v.industryIdentifiers?.some((i) => toIsbn13(i.identifier) === isbn));
+  const [item] = withIsbn(body, isbn);
   if (!item) return null;
   const v = item.volumeInfo;
   return {
@@ -85,26 +92,34 @@ function toResult(b, isbn, books) {
   };
 }
 
+/** One catalog's answer, as { book } from `read`, or { problem } saying why it couldn't be checked. */
+async function check(ask, isbn, source, name, read) {
+  try {
+    const answer = await ask(source, isbn, toIsbn10(isbn));
+    if (answer.noKey) return { problem: `${name} wasn't checked, because the spreadsheet has no key for it yet.` };
+    if (answer.status === 429) return { problem: `${name} has reached its limit for today.` };
+    if (source === 'google' && [400, 401, 403].includes(answer.status)) return { problem: `${name} refused the key saved in the spreadsheet.` };
+    if (answer.status !== 200) return { problem: `${name} didn't answer.` };
+    return { book: read(answer.body, isbn) };
+  } catch (e) {
+    return { problem: e instanceof SyntaxError || e.message === 'unreadable answer' ? `${name} sent an answer the app couldn't read.` : e.message };
+  }
+}
+
+/** Google Books' covers for an ISBN, as { covers, problem }. */
+export async function googleCovers(isbn, ask) {
+  const { book: covers = [], problem = '' } = await check(ask, isbn, 'google', 'Google Books', coversFromGoogle);
+  return { covers, problem };
+}
+
 /**
  * Ask both at once and prefer Google Books, which usually has more details.
  * `ask` is the helper script's lookup. Returns { result, problems }: result is null when neither has the book,
  * and problems says why a catalog couldn't be checked.
  */
 export async function lookUpElsewhere(isbn, books, ask) {
-  const check = async (source, name, read) => {
-    try {
-      const answer = await ask(source, isbn, toIsbn10(isbn));
-      if (answer.noKey) return { problem: `${name} wasn't checked, because the spreadsheet has no key for it yet.` };
-      if (answer.status === 429) return { problem: `${name} has reached its limit for today.` };
-      if (source === 'google' && [400, 401, 403].includes(answer.status)) return { problem: `${name} refused the key saved in the spreadsheet.` };
-      if (answer.status !== 200) return { problem: `${name} didn't answer.` };
-      return { book: read(answer.body, isbn) };
-    } catch (e) {
-      return { problem: e instanceof SyntaxError || e.message === 'unreadable answer' ? `${name} sent an answer the app couldn't read.` : e.message };
-    }
-  };
-  const congress = check('congress', 'The Library of Congress', fromCongress);
-  const google = await check('google', 'Google Books', fromGoogle);
+  const congress = check(ask, isbn, 'congress', 'The Library of Congress', fromCongress);
+  const google = await check(ask, isbn, 'google', 'Google Books', fromGoogle);
   const second = google.book ? {} : await congress;
   const book = google.book || second.book;
   return { result: book ? toResult(book, isbn, books) : null, problems: [...new Set([google.problem, second.problem].filter(Boolean))] };

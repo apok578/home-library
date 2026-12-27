@@ -3,7 +3,7 @@ import * as L from './library.js';
 import * as S from './sheets.js';
 import * as store from './store.js';
 import * as scan from './scan.js';
-import { lookUpElsewhere } from './catalogs.js';
+import { googleCovers, lookUpElsewhere } from './catalogs.js';
 import * as C from './covers.js';
 import * as Look from './lookup.js';
 
@@ -815,8 +815,10 @@ function showCover() {
   $('cover-choose').textContent = shown ? 'Choose another cover' : 'Find a cover';
   $('cover-clear').hidden = !shown;
   const isbn = C.isbnOf(original);
-  $('cover-source').hidden = !C.isFromOpenLibrary(cover);
-  $('cover-source').href = isbn ? `https://openlibrary.org/isbn/${isbn}` : 'https://openlibrary.org';
+  const google = C.googlePage(cover);
+  $('cover-source').hidden = !google && !C.isFromOpenLibrary(cover);
+  $('cover-source').textContent = `Cover from ${google ? 'Google Books' : 'Open Library'}`;
+  $('cover-source').href = google || (isbn ? `https://openlibrary.org/isbn/${isbn}` : 'https://openlibrary.org');
   $('cover-choices').hidden = $('cover-link-row').hidden = true;
   $('cover-choices').replaceChildren();
   $('cover-status').textContent = '';
@@ -832,17 +834,28 @@ $('cover-choose').onclick = async () => {
   $('cover-link-row').hidden = true;
   $('cover-status').textContent = 'Looking on Open Library…';
   $('cover-choose').disabled = true;
-  let numbers = [];
+  let covers = [];
   let problem = '';
-  try { numbers = await C.choices(mine.original); } catch { problem = "Couldn't reach Open Library. Try again in a moment."; }
+  let from = '';
+  try { covers = await C.choices(mine.original); } catch { problem = "Couldn't reach Open Library."; }
+  const isbn = C.isbnOf(mine.original);
+  if (!covers.length && isbn && mine === editing && $('editor').open) {
+    $('cover-status').textContent = `${problem || 'Open Library has no covers for this book.'} Checking Google Books…`;
+    const google = await googleCovers(isbn, S.lookUp);
+    covers = google.covers;
+    from = covers.length ? 'From Google Books. ' : '';
+    problem = [problem, google.problem].filter(Boolean).join(' ');
+  }
   $('cover-choose').disabled = false;
   if (mine !== editing || !$('editor').open) return; // another book is open now
-  $('cover-status').textContent = problem || (numbers.length ? 'Click a cover to use it.' : 'Open Library has no covers for this book. You can use a picture link instead.');
-  $('cover-choices').hidden = !numbers.length;
-  $('cover-choices').replaceChildren(...numbers.map((number, i) => {
-    const button = el('button', { type: 'button', onclick: () => { setCover(number); $('cover-choose').focus(); } }, picture(number, 'M'));
-    button.setAttribute('aria-label', `Use cover ${i + 1} of ${numbers.length}`);
-    button.setAttribute('aria-pressed', number === mine.cover);
+  $('cover-status').textContent = covers.length ? `${from}Click a cover to use it.`
+    : problem ? `No covers found. ${problem} Try again in a moment, or use a picture link.`
+      : `${isbn ? 'Open Library and Google Books have' : 'Open Library has'} no covers for this book. You can use a picture link instead.`;
+  $('cover-choices').hidden = !covers.length;
+  $('cover-choices').replaceChildren(...covers.map((cover, i) => {
+    const button = el('button', { type: 'button', onclick: () => { setCover(cover); $('cover-choose').focus(); } }, picture(cover, 'M'));
+    button.setAttribute('aria-label', `Use cover ${i + 1} of ${covers.length}`);
+    button.setAttribute('aria-pressed', cover === mine.cover);
     return button;
   }));
 };
@@ -865,11 +878,13 @@ $('cover-use').onclick = () => {
 };
 $('cover-address').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('cover-use').click(); } };
 
-/** Look up a new book's cover quietly. If it fails, Find book covers picks it up later. */
+/** Look up a new book's cover quietly, in Open Library and then Google Books. If it fails, Find book covers picks it up later. */
 async function coverForNew(book, known) {
   const id = book['Book ID'];
+  const isbn = C.isbnOf(book);
+  const openLibrary = async () => (await C.byIsbn([book])).get(id) || (await C.byTitle([book])).get(id);
   try {
-    const cover = known || (await C.byIsbn([book])).get(id) || (await C.byTitle([book])).get(id);
+    const cover = known || await openLibrary().catch(() => '') || (isbn && (await googleCovers(isbn, S.lookUp)).covers[0]);
     if (!cover) return;
     await S.saveCovers({ [id]: cover });
     await refresh();
