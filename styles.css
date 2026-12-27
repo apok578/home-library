@@ -154,6 +154,16 @@ main { max-width: 1400px; margin: 0 auto; padding: 20px max(16px, env(safe-area-
 #finding-list label { padding: 8px 0; border-bottom: 1px solid var(--line); }
 #finding-list label > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 #finding-list small { display: block; color: var(--soft); font-size: .92rem; }
+#sharing-list { list-style: none; margin: 0; padding: 0; }
+#sharing-list label, .tick { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+#sharing-list label { padding: 8px 0; border-bottom: 1px solid var(--line); }
+#sharing-list label > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+#sharing-list small { display: block; color: var(--soft); font-size: .92rem; }
+#sharing-count:empty, #sharing-status:empty, #sharing-picture:empty { display: none; }
+#sharing-status { margin: 0; padding: 10px 20px; color: var(--red); }
+.entry label { color: var(--soft); font-size: .88rem; }
+.entry div { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+.entry input { flex: 1; min-width: 0; }
 .name { min-width: 0; }
 .name b { font: 600 1.06rem/1.3 var(--carved); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .name span, .cell { color: var(--soft); font-size: .92rem; }

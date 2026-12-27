@@ -176,6 +176,13 @@ export function authorLetter(book) {
 // Chinese and Japanese have no spaces between words, so those match anywhere.
 const startsWord = (text, word) => text.includes(/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u.test(word) ? word : ` ${word}`);
 
+/** Whether every word typed starts a word in the book's title or author. */
+export function matchesTitleOrAuthor(book, query) {
+  const text = ['Title', 'Author(s)'].map((c) => bookWords(book, c)).join('');
+  const words = tidy(query).split(' ').filter(Boolean);
+  return words.length > 0 && words.every((w) => startsWord(text, w));
+}
+
 /**
  * The books that match, each with a rank. Every word must start a word in the book.
  * 0 exact title or ISBN, 1 title or author starts with it, 2 whole words in title or author,

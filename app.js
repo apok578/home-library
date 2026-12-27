@@ -155,7 +155,7 @@ function showLibrary() {
   $('start').hidden = true;
   $('library').hidden = false;
   $('refresh').hidden = $('menu-open').hidden = false;
-  $('share').hidden = $('find-covers').hidden = !state.canEdit;
+  $('share').hidden = $('find-covers').hidden = $('share-cover').hidden = !state.canEdit;
   listFields();
   render();
 }
@@ -1076,6 +1076,81 @@ async function closeFinding() {
 }
 $('finding-cancel').onclick = closeFinding;
 $('finding').addEventListener('cancel', (e) => { e.preventDefault(); closeFinding(); });
+
+/* One cover for several books, such as a set. Ticks stay while the search changes. */
+
+const SHARING_SHOWN = 100; // books listed at once
+let sharing = null; // { cover, ticked: Set of book IDs, listed: [books] }
+
+const coverOf = (book) => state.covers[book['Book ID']];
+function sharingButtons() {
+  const { cover, ticked, listed } = sharing;
+  $('sharing-go').textContent = ticked.size ? `Use for ${plural(ticked.size)}` : 'Use this cover';
+  $('sharing-go').disabled = !cover || !ticked.size;
+  const all = listed.length > 0 && listed.every((b) => ticked.has(b['Book ID']));
+  $('sharing-all').hidden = !listed.length;
+  $('sharing-all').textContent = `${all ? 'Untick' : 'Tick'} all ${listed.length.toLocaleString()} listed`;
+  $('sharing-all').onclick = () => {
+    for (const b of listed) if (all) ticked.delete(b['Book ID']); else ticked.add(b['Book ID']);
+    for (const box of $('sharing-list').querySelectorAll('input')) box.checked = !all;
+    sharingButtons();
+  };
+}
+function listSharing() {
+  const query = $('sharing-query').value.trim();
+  const { ticked } = sharing;
+  const pool = $('sharing-bare').checked ? state.books.filter((b) => !C.hasCover(coverOf(b))) : state.books;
+  const found = query ? pool.filter((b) => L.matchesTitleOrAuthor(b, query)) : pool.filter((b) => ticked.has(b['Book ID']));
+  found.sort((a, b) => a.Title.localeCompare(b.Title, undefined, { numeric: true, sensitivity: 'base' }));
+  const listed = sharing.listed = found.slice(0, SHARING_SHOWN);
+  $('sharing-count').textContent = !query && !found.length ? '' : !found.length ? 'No books match.'
+    : found.length > listed.length ? `${plural(found.length)} match. The first ${listed.length} are listed, so add a word to narrow it.` : `${plural(found.length)} ${query ? 'found' : 'ticked'}.`;
+  $('sharing-list').replaceChildren(...listed.map((book) => {
+    const id = book['Book ID'];
+    const has = C.hasCover(coverOf(book));
+    const box = el('input', { type: 'checkbox', checked: ticked.has(id), onchange: () => { if (box.checked) ticked.add(id); else ticked.delete(id); sharingButtons(); } });
+    return el('li', {}, el('label', {}, box, el('span', { className: 'cover' }, ...(has ? [picture(coverOf(book), 'M')] : [])),
+      el('span', {}, el('b', { textContent: book.Title }), el('small', { textContent: [book['Author(s)'], book.Format].filter(Boolean).join(' · ') }))));
+  }));
+  sharingButtons();
+}
+$('share-cover').onclick = () => {
+  $('menu').hidePopover();
+  sharing = { cover: '', ticked: new Set(), listed: [] };
+  $('sharing-link').value = $('sharing-query').value = $('sharing-status').textContent = '';
+  $('sharing-picture').replaceChildren();
+  $('sharing-bare').checked = true;
+  listSharing();
+  $('sharing').showModal();
+};
+$('sharing-link').oninput = () => {
+  const mine = sharing;
+  const text = $('sharing-link').value;
+  const cover = C.fromLink(text);
+  mine.cover = '';
+  $('sharing-picture').replaceChildren();
+  $('sharing-status').textContent = !text.trim() || cover ? '' : 'Paste a link that starts with https://';
+  sharingButtons();
+  if (!cover) return;
+  const current = () => mine === sharing && text === $('sharing-link').value;
+  const test = el('img', { alt: 'The cover to use', referrerPolicy: 'no-referrer' });
+  test.onload = () => { if (current()) { mine.cover = cover; $('sharing-picture').replaceChildren(test); sharingButtons(); } };
+  test.onerror = () => { if (current()) $('sharing-status').textContent = "That link doesn't open as a picture. Copy the address of the image itself."; };
+  test.src = C.coverUrl(cover, 'L');
+};
+$('sharing-query').oninput = $('sharing-bare').onchange = listSharing;
+$('sharing-go').onclick = async () => {
+  const { cover, ticked } = sharing;
+  const books = state.books.filter((b) => ticked.has(b['Book ID']));
+  const replaced = books.filter((b) => C.hasCover(coverOf(b)) && coverOf(b) !== cover).length;
+  if (replaced && !await ask('Replace covers?', `${plural(replaced)} already ${replaced === 1 ? 'has' : 'have'} another cover, which this one will replace.`, 'Replace')) return;
+  $('sharing-status').textContent = '';
+  const ok = await change($('sharing-go'), () => S.saveCovers(Object.fromEntries(books.map((b) => [b['Book ID'], cover]))),
+    `Saved the cover for ${plural(books.length)}.`, (e) => { $('sharing-status').textContent = e.message; });
+  if (ok) $('sharing').close();
+};
+$('sharing-cancel').onclick = () => { if (!state.busy) $('sharing').close(); };
+$('sharing').addEventListener('cancel', (e) => { if (state.busy) e.preventDefault(); });
 
 /* Books that share an ISBN but aren't duplicates */
 
