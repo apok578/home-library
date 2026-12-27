@@ -14,7 +14,7 @@ const demo = isLocal && new URLSearchParams(location.search).has('demo');
 
 const state = {
   books: [], removed: [], fields: [], colors: {}, distinct: {}, covers: {}, canEdit: true, duplicates: new Set(),
-  view: 'library', filter: 'all', labels: {}, column: '', query: '', sort: 'title', dir: 1, best: true, deep: false,
+  view: 'library', filter: 'all', labels: {}, column: '', query: '', sort: 'title', dir: 1, best: true,
   letter: '', page: 1, perPage: PAGE_SIZES.find((n) => String(n) === localStorage.getItem('perPage')) || 100, showing: '', results: [], busy: false,
 };
 
@@ -142,10 +142,13 @@ function synced(at) {
 function listFields() {
   state.fields = L.usedFields(state.books);
   if (!state.fields.includes(state.column)) state.column = '';
-  $('column').replaceChildren(el('option', { value: '', textContent: 'All main fields' }),
+  $('column').replaceChildren(el('option', { value: '', textContent: 'Primary info' }),
     ...state.fields.map((c) => el('option', { value: c, textContent: c })));
   $('column').value = state.column;
-  $('query').placeholder = state.column ? `Search ${state.column}` : 'Search books';
+  showSearchHint();
+}
+function showSearchHint() {
+  $('query').placeholder = state.column ? `Search ${state.column}` : 'Title, author, genre or description';
 }
 
 function showLibrary() {
@@ -182,8 +185,10 @@ function render() {
   const labelled = Object.keys(labels).length > 0;
   const pairs = !removedView && state.filter === 'duplicates';
   const ranks = state.query ? L.rankBooks(books, state.column, state.query) : null;
-  const inText = ranks ? [...ranks.values()].filter((r) => r === L.IN_TEXT).length : 0;
-  if (ranks) books = books.filter((b) => ranks.has(b) && (state.deep || ranks.get(b) !== L.IN_TEXT));
+  if (ranks) books = books.filter((b) => ranks.has(b));
+  const empty = L.asksEmpty(state.query);
+  $('is-empty').hidden = !state.column;
+  $('is-empty').setAttribute('aria-pressed', empty);
   const best = Boolean(ranks) && state.best && !pairs;
   if (state.column !== 'Author(s)') state.letter = '';
   showLetters(books);
@@ -213,8 +218,8 @@ function render() {
   $('empty').hidden = books.length > 0;
   $('empty').textContent = state.letter ? `No books match with a last name under ${state.letter}. Try another letter, or All.`
     : labelled ? 'No books match all of these. Try removing a filter above.'
-    : state.query ? state.column ? 'No books match. Try another word, or search all main fields.'
-      : inText ? 'No books match by title, author, genre or other main fields.' : 'No books match. Try another word.'
+    : empty ? state.column ? `No books here have an empty ${state.column}.` : 'To find empty fields, first choose a field beside the search box.'
+    : state.query ? state.column ? 'No books match. Try another word, or search Primary info.' : 'No books match. Try another word, or choose a field beside the search box.'
     : removedView ? 'Books you remove will appear here.'
     : state.filter === 'duplicates' ? 'No possible duplicates.' : 'No books here yet.';
   // A different list starts at page 1. The same one, after a save or refresh, keeps the reader's page.
@@ -225,9 +230,6 @@ function render() {
   $('shelf').hidden = !books.length;
   layOut();
   showPage();
-  $('deeper').hidden = !inText;
-  $('deeper').textContent = state.deep ? 'Hide matches from descriptions and notes'
-    : `Show ${inText.toLocaleString()} ${books.length ? 'more ' : ''}from descriptions and notes`;
 }
 
 /** The books being read now, above everything else. */
@@ -1198,14 +1200,21 @@ $('query').oninput = (e) => {
     if (query === state.query) return;
     if (!state.query) state.best = true; // each new search starts with the best matches
     state.query = query;
-    state.deep = false;
     render();
   }, 150);
 };
 $('column').onchange = (e) => {
   state.column = e.target.value;
-  state.deep = false;
-  $('query').placeholder = state.column ? `Search ${state.column}` : 'Search books';
+  if (!state.column && L.asksEmpty($('query').value)) $('query').value = ''; // it needs a field
+  clearTimeout(typing);
+  state.query = $('query').value.trim();
+  showSearchHint();
+  render();
+};
+$('is-empty').onclick = () => {
+  clearTimeout(typing);
+  $('query').value = L.asksEmpty($('query').value) ? '' : L.IS_EMPTY;
+  state.query = $('query').value;
   render();
 };
 $('sort').onchange = (e) => {
@@ -1316,12 +1325,6 @@ document.addEventListener('visibilitychange', () => {
   if ($('finder').hidden || !$('scan').open) return;
   if (document.hidden) scan.stopCamera($('camera')); else openScan();
 });
-$('deeper').onclick = () => {
-  const top = window.scrollY;
-  state.deep = !state.deep;
-  render();
-  window.scrollTo(0, top); // keep the reader's place
-};
 $('show-removed').onclick = () => { $('menu').hidePopover(); state.view = 'removed'; render(); };
 $('back').onclick = () => { state.view = 'library'; render(); };
 $('refresh').onclick = async () => {

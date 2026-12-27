@@ -137,10 +137,13 @@ export function sortBooks(books, key, dir) {
 
 /* Searching */
 
-const SEARCH_FIELDS = ['Title', 'Author(s)', 'Genre', 'Sub-Genre', 'Publisher', 'Tags', 'Group', 'Collection', 'Narrator(s)', 'Series'];
-const WORD_FIELDS = [...SEARCH_FIELDS, ...LONG_FIELDS]; // the rest hold codes, prices, dates and links
-/** Rank of a book found only through its description, notes or review. */
-export const IN_TEXT = 5;
+/** What a search covers until a field is chosen. */
+const PRIMARY_FIELDS = ['Title', 'Author(s)', 'Genre', 'Sub-Genre', 'Description'];
+// Searched by whole words. The rest hold codes, prices, dates and links.
+const WORD_FIELDS = [...PRIMARY_FIELDS, 'Publisher', 'Tags', 'Group', 'Collection', 'Narrator(s)', 'Series', 'Notes', 'Review', 'Edition Notes'];
+/** Typed alone, this finds books with nothing in the chosen field. In quotes, it searches for the words. */
+export const IS_EMPTY = 'is empty';
+export const asksEmpty = (query) => /^is\s+empty$/i.test(query.trim());
 
 const LETTERS = { ø: 'o', æ: 'ae', œ: 'oe', ł: 'l', ß: 'ss', đ: 'd', ð: 'd', þ: 'th' };
 const spaced = (s) => s.replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -176,11 +179,15 @@ const startsWord = (text, word) => text.includes(/[\p{sc=Han}\p{sc=Hiragana}\p{s
 /**
  * The books that match, each with a rank. Every word must start a word in the book.
  * 0 exact title or ISBN, 1 title or author starts with it, 2 whole words in title or author,
- * 3 starts of words there, 4 other main fields, IN_TEXT only with descriptions and notes.
- * A chosen column is searched on its own. `column` '' means the main fields.
+ * 3 starts of words there, 4 with the genre and sub-genre, 5 only with the description.
+ * A chosen column is searched on its own. `column` '' means the primary fields, and an ISBN.
  */
 export function rankBooks(books, column, query) {
   const ranks = new Map();
+  if (asksEmpty(query)) {
+    if (column) for (const b of books) if (!String(b[column] ?? '').trim()) ranks.set(b, 4);
+    return ranks;
+  }
   const phrase = tidy(query);
   const words = phrase.split(' ').filter(Boolean);
   const digits = fold(query).replace(/[\s-]/g, '');
@@ -190,7 +197,7 @@ export function rankBooks(books, column, query) {
   if (!words.length || (column && !WORD_FIELDS.includes(column))) {
     const parts = fold(query).split(/\s+/).filter(Boolean);
     for (const b of books) {
-      const text = fold((column ? [column] : SEARCH_FIELDS).map((c) => b[c] || '').join('\n'));
+      const text = fold((column ? [column] : PRIMARY_FIELDS).map((c) => b[c] || '').join('\n'));
       if (parts.every((w) => text.includes(w)) || (column.startsWith('ISBN') && hasIsbn(b, [column]))) ranks.set(b, 4);
     }
     return ranks;
@@ -209,8 +216,8 @@ export function rankBooks(books, column, query) {
         const text = front.map((c) => bookWords(b, c)).join('');
         ranks.set(b, words.every((w) => text.includes(` ${w} `)) ? 2 : 3);
       }
-    } else if (!column && found(b, SEARCH_FIELDS)) ranks.set(b, 4);
-    else if (!column && found(b, WORD_FIELDS)) ranks.set(b, IN_TEXT);
+    } else if (!column && found(b, ['Title', 'Author(s)', 'Genre', 'Sub-Genre'])) ranks.set(b, 4);
+    else if (!column && found(b, PRIMARY_FIELDS)) ranks.set(b, 5);
   }
   return ranks;
 }

@@ -51,10 +51,11 @@
     </section>
     <div class="tools">
       <div class="search">
-        <label class="sr" for="column">Search in column</label>
+        <label class="sr" for="column">Search in</label>
         <select id="column"></select>
         <label class="sr" for="query">Search for</label>
-        <input id="query" type="search" placeholder="Search books" autocomplete="off" enterkeyhint="search">
+        <input id="query" type="search" placeholder="Title, author, genre or description" autocomplete="off" enterkeyhint="search">
+        <button id="is-empty" type="button" hidden>Is empty</button>
       </div>
       <div class="sort">
         <label for="sort">Sort by</label>
@@ -101,7 +102,6 @@
     </div>
     <p id="empty" hidden></p>
     <nav id="pager-below" class="pager" aria-label="Pages, below the list" hidden></nav>
-    <button id="deeper" type="button" hidden></button>
   </section>
 </main>
 
