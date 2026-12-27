@@ -121,16 +121,20 @@ export const SORTS = {
 
 const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 
-/** Sorted copy. Books with nothing to sort by always go last. */
-export function sortBooks(books, key, dir) {
+/**
+ * Sorted copy. Books with nothing to sort by always go last. Dates have no time of day, so books added on the
+ * same day go by their place in `all`, the whole tab in sheet order: new books are saved at the bottom.
+ */
+export function sortBooks(books, key, dir, all = books) {
   const { get } = SORTS[key];
   const blank = (v) => v === null || v === '';
+  const place = key === 'added' ? new Map(all.map((b, i) => [b, i])) : null;
   return books
     .map((b) => ({ b, v: get(b), t: sortText(b.Title) }))
     .sort((x, y) => {
       if (blank(x.v) || blank(y.v)) return (blank(x.v) - blank(y.v)) || collator.compare(x.t, y.t);
       const c = typeof x.v === 'number' ? x.v - y.v : collator.compare(x.v, y.v);
-      return c * dir || collator.compare(x.t, y.t);
+      return (c || (place ? place.get(x.b) - place.get(y.b) : 0)) * dir || collator.compare(x.t, y.t);
     })
     .map((x) => x.b);
 }

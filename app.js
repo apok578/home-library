@@ -218,7 +218,7 @@ function render() {
   if (pairs) {
     // Keep each pair side by side.
     state.results = [...books].sort((a, b) => a['ISBN-13'].localeCompare(b['ISBN-13']));
-  } else state.results = L.sortBooks(books, state.sort, state.dir);
+  } else state.results = L.sortBooks(books, state.sort, state.dir, removedView ? state.removed : state.books);
   if (best) state.results.sort((a, b) => ranks.get(a) - ranks.get(b)); // equal matches keep the chosen order
 
   $('count').textContent = state.query || labelled || state.letter
