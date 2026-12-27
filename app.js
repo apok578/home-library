@@ -13,7 +13,7 @@ const isLocal = ['localhost', '127.0.0.1'].includes(location.hostname);
 const demo = isLocal && new URLSearchParams(location.search).has('demo');
 
 const state = {
-  books: [], removed: [], fields: [], colors: {}, distinct: {}, covers: {}, canEdit: true, duplicates: new Set(), versions: new Map(),
+  books: [], removed: [], fields: [], colors: {}, distinct: {}, covers: {}, canEdit: true, duplicates: new Set(), versions: new Map(), newest: new Map(),
   view: 'library', filter: 'all', labels: {}, column: '', query: '', sort: 'title', dir: 1, best: true,
   letter: '', page: 1, perPage: PAGE_SIZES.find((n) => String(n) === localStorage.getItem('perPage')) || 100, showing: '', results: [], busy: false,
 };
@@ -110,10 +110,13 @@ window.addEventListener('hashchange', followLink);
 function compareBooks() {
   state.duplicates = L.duplicateIds(state.books, state.distinct);
   state.versions = L.linkVersions(state.books);
+  state.newest = L.newestVersions(state.books, state.versions);
 }
 const versionsOf = (book) => state.versions.get(book['Book ID']) || [book];
 /** The All list shows linked versions as one listing. The other lists show each on its own. */
 const combining = () => state.view === 'library' && state.filter === 'all';
+/** The version whose Date Added a listing shows and sorts by: the newest, when it stands for several. */
+const datedBy = (book) => (combining() && state.newest.get(book['Book ID'])) || book;
 
 let latest = 0;
 /** Read everything from the sheet and keep a copy for offline viewing. */
@@ -218,7 +221,7 @@ function render() {
   if (pairs) {
     // Keep each pair side by side.
     state.results = [...books].sort((a, b) => a['ISBN-13'].localeCompare(b['ISBN-13']));
-  } else state.results = L.sortBooks(books, state.sort, state.dir, removedView ? state.removed : state.books);
+  } else state.results = L.sortBooks(books, state.sort, state.dir, removedView ? state.removed : state.books, datedBy);
   if (best) state.results.sort((a, b) => ranks.get(a) - ranks.get(b)); // equal matches keep the chosen order
 
   $('count').textContent = state.query || labelled || state.letter
@@ -456,8 +459,9 @@ function rowFor(book) {
   const name = el('div', { className: 'name' }, removed ? title : el('button', { type: 'button', className: 'open', onclick: () => openEditor(book) }, title));
   if (columns.includes('Author(s)')) name.append(el('span', {}, ...(book['Author(s)'] ? contents(book, 'Author(s)') : ['Unknown author'])));
   if (formats && !columns.includes('Format')) name.append(el('span', { textContent: formats }));
-  const cells = columns.filter((c) => c !== 'Author(s)').map((c) => el('span', { className: `cell${book[c] ? '' : ' blank'}${c === 'Format' && formats ? ' formats' : ''}` },
-    el('small', { textContent: `${c} ` }), ...(c === 'Format' && formats ? [formats] : contents(book, c))));
+  const from = (c) => (c === 'Date Added' ? datedBy(book) : book);
+  const cells = columns.filter((c) => c !== 'Author(s)').map((c) => el('span', { className: `cell${from(c)[c] ? '' : ' blank'}${c === 'Format' && formats ? ' formats' : ''}` },
+    el('small', { textContent: `${c} ` }), ...(c === 'Format' && formats ? [formats] : contents(from(c), c))));
   const row = el('div', { className: 'row' }, spine, ...(showsCovers() ? [coverFor(book, versions)] : []), name, el('div', { className: 'cells' }, ...cells));
 
   if (removed && state.canEdit) {

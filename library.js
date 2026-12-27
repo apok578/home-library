@@ -124,17 +124,18 @@ const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 /**
  * Sorted copy. Books with nothing to sort by always go last. Dates have no time of day, so books added on the
  * same day go by their place in `all`, the whole tab in sheet order: new books are saved at the bottom.
+ * `dated` gives the version whose date counts for a listing.
  */
-export function sortBooks(books, key, dir, all = books) {
+export function sortBooks(books, key, dir, all = books, dated = (b) => b) {
   const { get } = SORTS[key];
   const blank = (v) => v === null || v === '';
   const place = key === 'added' ? new Map(all.map((b, i) => [b, i])) : null;
   return books
-    .map((b) => ({ b, v: get(b), t: sortText(b.Title) }))
+    .map((b) => { const d = place ? dated(b) : b; return { b, v: get(d), t: sortText(b.Title), at: place?.get(d) }; })
     .sort((x, y) => {
       if (blank(x.v) || blank(y.v)) return (blank(x.v) - blank(y.v)) || collator.compare(x.t, y.t);
       const c = typeof x.v === 'number' ? x.v - y.v : collator.compare(x.v, y.v);
-      return (c || (place ? place.get(x.b) - place.get(y.b) : 0)) * dir || collator.compare(x.t, y.t);
+      return (c || (place ? x.at - y.at : 0)) * dir || collator.compare(x.t, y.t);
     })
     .map((x) => x.b);
 }
@@ -395,6 +396,16 @@ export function linkVersions(books) {
     }
   }
   return linked;
+}
+
+/** The version added last in each set, by book ID. `books` is in sheet order, which settles equal dates. */
+export function newestVersions(books, linked) {
+  const newest = new Map(); // set → book
+  for (const b of books) {
+    const set = linked.get(b['Book ID']);
+    if (set && (!newest.has(set) || isoDate(b['Date Added']) >= isoDate(newest.get(set)['Date Added']))) newest.set(set, b);
+  }
+  return new Map([...linked].map(([id, set]) => [id, newest.get(set)]));
 }
 
 /** One book for each set of versions: the first of those given, physical before eBook before audiobook. */
