@@ -1,6 +1,7 @@
 // Lets the app open offline. Uses the newest files when online, the saved ones when not.
 const CACHE = 'home-library-v1';
-const FILES = ['./', 'index.html', 'styles.css', 'looks.css', 'oxford.css', 'look.js', 'app.js', 'library.js', 'sheets.js', 'store.js', 'scan.js', 'catalogs.js', 'covers.js', 'lookup.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const FILES = ['./', 'index.html', 'styles.css', 'looks.css', 'oxford.css', 'look.js', 'app.js', 'library.js', 'sheets.js', 'store.js', 'scan.js', 'catalogs.js', 'covers.js', 'lookup.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
+  'fonts/source-sans-pro-latin-400-normal.woff2', 'fonts/source-sans-pro-latin-600-normal.woff2', 'fonts/source-sans-pro-latin-ext-400-normal.woff2', 'fonts/source-sans-pro-latin-ext-600-normal.woff2'];
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();
